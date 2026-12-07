@@ -1437,6 +1437,69 @@ const main = async () => {
                     : 'the card call is not backed by the named caseload view.')
     );
 
+    // --------------------------------------------------------------------------- D38 / claim 36
+    //
+    // These routes are useful only when the selected case comes from the workspace; a literal null
+    // looks like a harmless type-correct prop but makes both case views permanently unreachable.
+    // The two checks below are deliberately paired: route and wrapper floors prevent deletion from
+    // passing, while the child components must still name their null branches so a route opened before
+    // intake selection says that no case is selected instead of displaying invented facts.
+    const APP = 'src/App.tsx';
+    const appCode = codeOnly(APP);
+    const wrapperBody = (name) => {
+        const start = appCode.indexOf(`const ${name}: React.FC = () => {`);
+        if (start < 0) return null;
+        const end = appCode.indexOf('\n};', start);
+        return end < 0 ? null : appCode.slice(start, end + 3);
+    };
+    const caseScopedRoutes = [
+        {
+            wrapper: 'CaseMapperWrapper',
+            component: 'CaseRelationshipMapper',
+            route: 'mapper',
+            screen: 'src/features/main/components/CaseRelationshipMapper.tsx',
+            emptyKey: 'select_case_for_map',
+        },
+        {
+            wrapper: 'JusticeTimelineWrapper',
+            component: 'JusticeTimeline',
+            route: 'timeline',
+            screen: 'src/features/main/components/JusticeTimeline.tsx',
+            emptyKey: 'select_case_for_timeline',
+        },
+    ].map((route) => ({ ...route, body: wrapperBody(route.wrapper) }));
+    const workspaceImport = /import\s*\{\s*WorkspaceProvider\s*,\s*useWorkspace\s*\}\s*from\s*['"]\.\/core\/context\/WorkspaceContext['"]/.test(appCode);
+    const literalNullProps = [...appCode.matchAll(/<(CaseRelationshipMapper|JusticeTimeline)\b[^>]*\bselectedCase\s*=\s*\{\s*null\s*\}[^>]*\/>/g)]
+        .map((match) => match[1]);
+    const unwiredCaseRoutes = caseScopedRoutes.filter(({ wrapper, component, body }) => {
+        if (!body) return true;
+        const readsWorkspaceSelection = /\bconst\s*\{\s*selectedCase\s*\}\s*=\s*useWorkspace\(\s*\)\s*;/.test(body);
+        const passesWorkspaceSelection = new RegExp(`<${component}\\b[\\s\\S]*?\\bselectedCase\\s*=\\s*\\{\\s*selectedCase\\s*\\}`).test(body);
+        const remainsMounted = new RegExp(`<Route\\s+path=["']${component === 'CaseRelationshipMapper' ? 'mapper' : 'timeline'}["']\\s+element=\\{<${wrapper}\\s*\\/>\\}\\s*\\/>`).test(appCode);
+        return !readsWorkspaceSelection || !passesWorkspaceSelection || !remainsMounted;
+    });
+    const missingEmptyStates = caseScopedRoutes
+        .filter(({ screen, emptyKey }) => {
+            const screenCode = codeOnly(screen);
+            return !new RegExp(`if\\s*\\(\\s*!selectedCase\\s*\\)[\\s\\S]{0,500}t\\(\\s*['"]${emptyKey}['"]\\s*\\)`).test(screenCode);
+        })
+        .map(({ component }) => component);
+    check(
+        'Case mapper and timeline receive WorkspaceContext selection and keep an honest empty state',
+        workspaceImport && caseScopedRoutes.length === 2 && unwiredCaseRoutes.length === 0
+            && literalNullProps.length === 0 && missingEmptyStates.length === 0,
+        `two expected case-scoped route wrapper(s) examined; WorkspaceContext import=${workspaceImport}; `
+            + (unwiredCaseRoutes.length
+                ? `unwired or unmounted wrapper(s): ${unwiredCaseRoutes.map(({ wrapper }) => wrapper).join(', ')}; `
+                : 'each wrapper reads selectedCase from useWorkspace, passes it to its case view, and remains routed; ')
+            + (literalNullProps.length
+                ? `literal null selectedCase prop(s) remain on: ${literalNullProps.join(', ')}; `
+                : 'no mapper/timeline selectedCase prop is hardcoded null; ')
+            + (missingEmptyStates.length
+                ? `missing null-state message in: ${missingEmptyStates.join(', ')}.`
+                : 'both case views still render their localized no-selection message before another screen selects a case.')
+    );
+
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);
     if (fail === 0) {
         console.log('Verdict: the ledger does the three things the app asks of it - it detects');
