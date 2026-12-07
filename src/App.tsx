@@ -161,10 +161,13 @@ const DocumentAnalysisWrapper: React.FC = () => {
 const CaseMapperWrapper: React.FC = () => {
     const [language] = useState<Language>('en');
     const { t } = useLocalization(language);
+    // The mapper is case-scoped. Until another workspace screen selects a case, its own
+    // explicit empty state remains the honest route response.
+    const { selectedCase } = useWorkspace();
 
     return (
         <React.Suspense fallback={<LoadingFallback />}>
-            <CaseRelationshipMapper t={t} selectedCase={null} />
+            <CaseRelationshipMapper t={t} selectedCase={selectedCase} />
         </React.Suspense>
     );
 };
@@ -172,10 +175,12 @@ const CaseMapperWrapper: React.FC = () => {
 const JusticeTimelineWrapper: React.FC = () => {
     const [language] = useState<Language>('en');
     const { t } = useLocalization(language);
+    // Share the same selection as intake and the mapper; this route does not invent a case.
+    const { selectedCase } = useWorkspace();
 
     return (
         <React.Suspense fallback={<LoadingFallback />}>
-            <JusticeTimeline t={t} selectedCase={null} />
+            <JusticeTimeline t={t} selectedCase={selectedCase} />
         </React.Suspense>
     );
 };

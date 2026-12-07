@@ -3,9 +3,8 @@ import React, { useEffect, useRef } from 'react';
 // 4(a)-ii-a: this screen speaks the golden-key model, not the legacy intake one. Its field reads are
 // `cnrNumber` / `complainant` / `sectionsInvoked` / `respondent`, which is what the judge-facing panels
 // already call the same four facts, so a case shown here and a case shown in the draft-judgment panel
-// cannot drift apart. The mount in `App.tsx` still passes a literal `null` (D38), so this type is today
-// satisfied by nothing but a null - the retype is deliberate groundwork for wiring it through
-// WorkspaceContext's golden store in -iv(b), and an empty state (not a compiler error) is what hides D38.
+// cannot drift apart. D38 supplies WorkspaceContext's golden selection; until another screen selects a
+// case, the explicit empty state below remains the route's honest response.
 import type { Case } from '../../../types';
 import { gsap } from 'gsap';
 import AnimatedPageWrapper from './common/AnimatedPageWrapper';

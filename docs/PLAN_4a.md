@@ -73,6 +73,7 @@ And after D28 (PR #9), same command:
 | after 4(a)-iv(b) | 141 files (38,006 lines) / 121 reachable / 20 unreachable — the mutable workspace is golden-v1; live legacy-module importers 10 → 8 and the cross-module `Case` namer census 6 → 4. The four are not four legacy-shape readers: `WorkspaceContext`, `CaseIntakeTriage`, and `geminiService` still import non-case types from the legacy module while naming golden `Case`; only `legacyCaseAdapter` actually describes historical fields. -iv(c) relocates those types, then deletes the module. |
 | after 4(a)-iv(c) | 140 files (38,004 lines) / 120 reachable / 20 unreachable — `features/main/types.ts` is deleted. The five surviving non-case contracts moved to `src/types.ts`; the historical workspace record shape is private to `legacyCaseAdapter.ts`. `--check` is the existence proof: no unresolved import and the removed module cannot be named by the model resolver. |
 | after D40 | 140 files (38,092 lines) / 120 reachable / 20 unreachable — the intake statistics are a read-only ledger/workspace union, and claim 35 rejects numeric `StatCard` value literals. No case or ledger schema changed. |
+| after D38 | 140 files (38,096 lines) / 120 reachable / 20 unreachable (2,848 lines, 7.5 %) — mapper and timeline now consume the existing workspace selection, without adding a case writer or another selection store. Total JS is 2,502,982 B across 92 chunks; the 626,880 B entry asset remains 33,120 B below the byte budget. |
 
 All three blocks stay: the first is the baseline this plan was written against, and quietly restating
 history as the current number is how a plan stops being falsifiable. One caution while reading them:
@@ -678,9 +679,8 @@ imports that had still made their *files* look legacy-bound.
 
 The -iv sequence therefore stops here, as ruled: (a) undated charge-sheet records are disabled rows
 and ledger JSON is unknown, (b) mutable workspaces are golden-v1 while signed journals stay
-projected-on-read, (c) the legacy shared module is deleted. D38 (the two `selectedCase={null}`
-routes) remains a separately registered feature decision; D40's fabricated dashboard statistics
-remain a separately registered honesty-rule gap. Neither is folded into a model refactor.
+projected-on-read, (c) the legacy shared module is deleted. D38 and D40 were registered separately
+rather than silently folded into this model refactor; their executed records are §6.14 and §6.15.
 
 
 ### 6.14 D40, executed — dashboard counts are now data claims with a source
@@ -699,3 +699,19 @@ numeric literal in `value={…}`, requires a value expression and a real caseloa
 floor so deleting every call cannot pass vacuously. Both plants failed (literal `3`, then zero cards),
 and the restored tree is 35/35. The claim count moved in the same commit in About, README and
 TRUST_MODEL, as claim 31 requires.
+
+### 6.15 D38, executed — case-scoped routes now read the workspace selection
+
+`CaseMapperWrapper` and `JusticeTimelineWrapper` now each call `useWorkspace()` and pass its
+`selectedCase` to their respective case views. The selection source already existed: the intake screen
+sets it when a user creates or chooses a workspace case. This block does not create a second selector,
+persist a new value, or manufacture a case for a direct visit to either route.
+
+The no-selection behaviour was deliberately retained. Both components still branch on null and render
+their localized select-a-case message, so opening mapper or timeline before selection is an explicit
+absence rather than a filled-looking case view. Claim 36 has two expected wrapper and route floors,
+requires the WorkspaceContext import and direct `selectedCase` prop path, rejects literal null props,
+and checks the two null-state branches. Two plants failed as required: a mapper `selectedCase={null}`
+regressed the claim to 35/36, and removing the mapper route also produced 35/36; the byte-identical
+restored source is 36/36. The About card, README and trust-model command now state the same 36-claim
+count that claim 31 measures.
