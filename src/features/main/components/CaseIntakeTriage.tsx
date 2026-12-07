@@ -1,6 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { Case, HistoryItem, PredictionResult } from '../../../types';
+import { getLedger } from '../../../services/akhandLedger';
+import { listCases, type LedgerCase } from '../../../shared/utils/ledgerRecords';
 import { geminiService } from '../services/geminiService';
 import { piiService } from '../services/piiService';
 import { applicableLawFor, toPresentableGoldenCase } from '../../../core/workspace/legacyCaseAdapter';
@@ -44,12 +46,31 @@ const urgencyLabel: Record<Case['urgency'], string> = {
     LOW: 'Low',
 };
 
-const StatCard: React.FC<{ icon: string; value: number; title: string; subtitle: string; color: string; formatNumber: (n: number) => string }> = ({ icon, value, title, subtitle, color, formatNumber }) => (
+/** The fields every real source can contribute to an honest caseload count. */
+type CaseloadCase = {
+    id: string;
+    cnrNumber?: string;
+    sectionsInvoked: string[];
+    incidentDate?: string;
+};
+
+type CaseloadStats = {
+    total: number;
+    cnrRecorded: number;
+    sectionsRecorded: number;
+    missingDate: number;
+};
+
+/**
+ * A dashboard number is either derived from the loaded ledger/workspace view, or deliberately
+ * unavailable while the ledger cannot be read. `null` renders an em dash, never a convincing 0.
+ */
+const StatCard: React.FC<{ icon: string; value: number | null; title: string; subtitle: string; color: string; formatNumber: (n: number) => string }> = ({ icon, value, title, subtitle, color, formatNumber }) => (
     <div className="bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between h-full group">
         <div className="flex justify-between items-start mb-3">
             <div>
                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{title}</p>
-                 <h3 className="text-3xl font-bold text-gray-900 dark:text-white mt-1">{formatNumber(value)}</h3>
+                 <h3 className="text-3xl font-bold text-gray-900 dark:text-white mt-1">{value === null ? '—' : formatNumber(value)}</h3>
             </div>
             <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color} bg-opacity-10 dark:bg-opacity-20 group-hover:scale-110 transition-transform duration-300`}>
                 <i className={`fas ${icon} text-lg ${color.replace('bg-', 'text-')}`}></i>
@@ -241,9 +262,67 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
     const [activeCaseType, setActiveCaseType] = useState<CaseTypeFilter>('All');
     const [activePriority, setActivePriority] = useState<PriorityFilter>('All');
     const [mobileTab, setMobileTab] = useState<'list' | 'details'>('list');
+    // The statistics row is a real combined view. `null` is distinct from an empty ledger: the
+    // former says the read failed or is pending; the latter computes and renders 0.
+    const [ledgerCases, setLedgerCases] = useState<LedgerCase[] | null>(null);
+    const [ledgerStatsError, setLedgerStatsError] = useState(false);
 
     // Notes State
     const [notes, setNotes] = useState('');
+
+    useEffect(() => {
+        let active = true;
+        void getLedger()
+            .then((ledger) => ledger.records())
+            .then((records) => {
+                if (active) setLedgerCases(listCases(records));
+            })
+            .catch(() => {
+                if (active) setLedgerStatsError(true);
+            });
+        return () => { active = false; };
+    }, []);
+
+    const caseload = useMemo<CaseloadStats | null>(() => {
+        if (ledgerCases === null) return null;
+        // One id is one case in the dashboard. The journal contributes its current statement first;
+        // the mutable workspace fills a missing CNR, section list or incident date for the same id.
+        // That is a view-time union, never a rewrite of the signed journal payload.
+        const byId = new Map<string, CaseloadCase>(ledgerCases.map((entry) => [entry.id, {
+            id: entry.id,
+            cnrNumber: entry.cnrNumber,
+            sectionsInvoked: entry.sectionsInvoked,
+            incidentDate: entry.incidentDate,
+        }]));
+        for (const entry of allCases) {
+            const recorded = byId.get(entry.id);
+            byId.set(entry.id, {
+                id: entry.id,
+                cnrNumber: recorded?.cnrNumber || entry.cnrNumber,
+                sectionsInvoked: recorded?.sectionsInvoked.length ? recorded.sectionsInvoked : entry.sectionsInvoked,
+                incidentDate: recorded?.incidentDate || entry.incidentDate,
+            });
+        }
+        const cases = [...byId.values()];
+        return {
+            total: cases.length,
+            cnrRecorded: cases.filter((entry) => Boolean(entry.cnrNumber)).length,
+            sectionsRecorded: cases.filter((entry) => entry.sectionsInvoked.length > 0).length,
+            missingDate: cases.filter((entry) => !entry.incidentDate).length,
+        };
+    }, [ledgerCases, allCases]);
+
+    const caseloadSubtitle = ledgerStatsError
+        ? 'Ledger unavailable'
+        : ledgerCases === null
+            ? 'Reading ledger...'
+            : null;
+    const caseloadCards = [
+        { icon: 'fa-folder-open', value: caseload?.total ?? null, title: 'Cases in View', subtitle: caseloadSubtitle ?? 'Ledger + workspace', color: 'bg-blue-500' },
+        { icon: 'fa-id-card', value: caseload?.cnrRecorded ?? null, title: 'CNR Recorded', subtitle: caseloadSubtitle ?? 'Cases with a CNR', color: 'bg-indigo-500' },
+        { icon: 'fa-gavel', value: caseload?.sectionsRecorded ?? null, title: 'Sections Recorded', subtitle: caseloadSubtitle ?? 'Cases with a section', color: 'bg-emerald-500' },
+        { icon: 'fa-calendar-xmark', value: caseload?.missingDate ?? null, title: 'Date Missing', subtitle: caseloadSubtitle ?? 'Cannot determine applicable law', color: 'bg-amber-500' },
+    ];
 
     useEffect(() => {
         let cases = [...allCases];
@@ -393,12 +472,21 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
     return (
         <AnimatedPageWrapper>
         <div className="flex flex-col h-full space-y-4 max-w-full mx-auto">
-            {/* Stats Row */}
+            {/* Caseload values come from the combined ledger/workspace view above. The old labels
+                (Critical / Pending Review / Active Trials / Closed This Month) had no persisted field
+                behind them, so they are not relabelled as measurements: they are gone. */}
             <div className={`${mobileTab === 'details' ? 'hidden lg:grid' : 'grid'} grid-cols-2 lg:grid-cols-4 gap-4 lg:flex-shrink-0`}>
-                <StatCard icon="fa-fire" value={3} title="Critical Cases" subtitle="Needs Attention" color="bg-red-500" formatNumber={formatNumber} />
-                <StatCard icon="fa-clock" value={8} title="Pending Review" subtitle="Expedited" color="bg-amber-500" formatNumber={formatNumber} />
-                <StatCard icon="fa-gavel" value={24} title="Active Trials" subtitle="In Progress" color="bg-blue-500" formatNumber={formatNumber} />
-                <StatCard icon="fa-check-double" value={156} title="Closed Cases" subtitle="This Month" color="bg-emerald-500" formatNumber={formatNumber} />
+                {caseloadCards.map((card) => (
+                    <StatCard
+                        key={card.title}
+                        icon={card.icon}
+                        value={card.value}
+                        title={card.title}
+                        subtitle={card.subtitle}
+                        color={card.color}
+                        formatNumber={formatNumber}
+                    />
+                ))}
             </div>
 
             {/* Main Layout */}
