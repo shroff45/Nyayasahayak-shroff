@@ -228,18 +228,28 @@ const CitizenComplaint: React.FC = () => {
             {/* Controls Bar */}
             <GlassCard className="p-4" variant="default">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                    {/* Language Selector */}
-                    <div className="flex items-center gap-2 bg-slate-800/50 rounded-xl p-2 border border-slate-700/50">
-                        <Globe className="w-4 h-4 text-slate-400" />
-                        <select
-                            value={language}
-                            onChange={(e) => setLanguage(e.target.value as Language)}
-                            className="bg-transparent text-white text-sm border-none focus:ring-0 cursor-pointer"
-                        >
-                            {Object.entries(languageLabels).map(([code, label]) => (
-                                <option key={code} value={code} className="bg-slate-900">{label}</option>
-                            ))}
-                        </select>
+                    {/* This local setting is deliberately scoped to browser speech recognition. */}
+                    <div className="flex items-start gap-2 bg-slate-800/50 rounded-xl p-2 border border-slate-700/50">
+                        <Globe className="w-4 h-4 text-slate-400 mt-1" aria-hidden="true" />
+                        <div>
+                            <label htmlFor="dictation-language" className="block text-xs font-medium text-slate-200">
+                                Dictation language
+                            </label>
+                            <select
+                                id="dictation-language"
+                                aria-describedby="dictation-language-note"
+                                value={language}
+                                onChange={(e) => setLanguage(e.target.value as Language)}
+                                className="bg-transparent text-white text-sm border-none focus:ring-0 cursor-pointer"
+                            >
+                                {Object.entries(languageLabels).map(([code, label]) => (
+                                    <option key={code} value={code} className="bg-slate-900">{label}</option>
+                                ))}
+                            </select>
+                            <p id="dictation-language-note" className="text-[11px] text-slate-400 leading-tight">
+                                Affects voice input only; it does not change the screen language.
+                            </p>
+                        </div>
                     </div>
 
                     {/* Input Mode Toggle */}
