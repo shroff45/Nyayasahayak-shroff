@@ -586,10 +586,10 @@ const Nyayabot: React.FC<NyayabotProps> = ({ t, messages, setMessages, currentUs
                         {messages.length <= 1 && !isLoading && (
                             <div className="mb-4 flex flex-wrap gap-2 justify-center">
                                 {[
-                                    { icon: '⚖️', text: 'What are my rights during arrest?' },
-                                    { icon: '📋', text: 'How do I get legal aid?' },
-                                    { icon: '🔓', text: 'Am I eligible for bail?' },
-                                    { icon: '📄', text: 'Explain Section 304 BNS' },
+                                    { icon: '📜', text: 'What are the Fundamental Rights in the Constitution?' },
+                                    { icon: '🏛️', text: 'How does a bill become law in India?' },
+                                    { icon: '⚖️', text: 'What does the Supreme Court do?' },
+                                    { icon: '🗳️', text: 'What is the difference between the Lok Sabha and the Rajya Sabha?' },
                                 ].map((suggestion, idx) => (
                                     <button
                                         key={idx}
@@ -644,6 +644,9 @@ const Nyayabot: React.FC<NyayabotProps> = ({ t, messages, setMessages, currentUs
                                 </button>
                             </div>
                         </form>
+                        <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">
+                            {t('nyayabot_disclaimer')}
+                        </p>
                     </div>
                 </div>
             </div>

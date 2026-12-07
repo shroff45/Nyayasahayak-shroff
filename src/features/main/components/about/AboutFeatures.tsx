@@ -51,8 +51,8 @@ const AboutFeatures: React.FC<AboutFeaturesProps> = () => {
         {
             id: 'nyayabot',
             icon: <MessageSquare className="w-8 h-8" aria-hidden="true" />,
-            title: 'NYAYABOT Assistant',
-            description: 'Chat with the model in the language you picked, with the pages it was grounded on listed under the answer. Its system instruction scopes it to civics, history and geography, so ask it about bail and it will decline - that limit is in the code, and this page is not going to pretend otherwise.'
+            title: 'NYAYABOT Study Helper',
+            description: 'NyayaBot is a study helper for civics, history and geography, not a legal-advice service. It is instructed to stay within those topics, but that prompt is not a guarantee; check its answers independently.'
         },
         {
             id: 'mapping',
