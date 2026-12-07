@@ -238,7 +238,7 @@ Re-run the proof:
 
 ```bash
 node tools/ledger_repro.cjs          # 38 claims, exit non-zero if any fails
-npm test                             # 68 tests (trust primitives, ledger, custody, the s.63
+npm test                             # 70 tests (trust primitives, ledger, custody, the s.63
                                      # certificate document, the persistence probe, the citizen
                                      # intake's round trip through the real façade, and charge-sheet
                                      # date eligibility) + 25 statutory tests

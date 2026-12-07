@@ -1422,9 +1422,14 @@ const main = async () => {
         .map((card, index) => ({ index: index + 1, values: [...card.matchAll(/\bvalue\s*=\s*\{\s*[+-]?\d+(?:\.\d+)?\s*\}/g)] }))
         .filter(({ values }) => values.length > 0)
         .map(({ index, values }) => `StatCard #${index}: ${values.map((value) => value[0]).join(', ')}`);
+    const caseloadStatsCode = codeOnly('src/core/workspace/caseloadStats.ts');
+    const refusalDateUnion = /incidentDate:\s*recorded\s*\?\s*recorded\.incidentDate\s*:\s*entry\.incidentDate/.test(caseloadStatsCode)
+        && /missingDate:\s*cases\.filter\(\(entry\)\s*=>\s*!entry\.incidentDate\?\.trim\(\)\)/.test(caseloadStatsCode)
+        && /calculateCaseloadStats\(ledgerCases,\s*allCases\)/.test(triageCode);
     const caseloadBacked = /\bconst caseload\s*=\s*useMemo/.test(triageCode)
         && /\bconst caseloadCards\s*=\s*\[/.test(triageCode)
-        && /\bvalue\s*=\s*\{card\.value\}/.test(triageCode);
+        && /\bvalue\s*=\s*\{card\.value\}/.test(triageCode)
+        && refusalDateUnion;
     check(
         'Live StatCard values are computed from the caseload, never numeric literals',
         statCards.length >= 1 && cardsWithoutValue.length === 0 && literalStatValues.length === 0 && caseloadBacked,
@@ -1434,8 +1439,8 @@ const main = async () => {
                 + (cardsWithoutValue.length ? `missing value expression: ${cardsWithoutValue.map(({ index }) => `#${index}`).join(', ')}; ` : '')
                 + (literalStatValues.length ? `numeric literals found: ${literalStatValues.join(' | ')}; ` : '')
                 + (caseloadBacked
-                    ? 'each call passes card.value from the ledger/workspace caseload view; null renders unavailable, while a loaded empty view renders computed 0.'
-                    : 'the card call is not backed by the named caseload view.')
+                    ? `each call passes card.value from the ledger/workspace caseload view; same-id workspace rows do not fill a missing ledger incident date (rule=${refusalDateUnion}); null renders unavailable, while a loaded empty view renders computed 0.`
+                    : `the card call is not backed by the named caseload view or its missing-date union rule (rule=${refusalDateUnion}).`)
     );
 
     // --------------------------------------------------------------------------- D38 / claim 36

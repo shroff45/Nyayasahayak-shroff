@@ -7,6 +7,7 @@ import { geminiService } from '../services/geminiService';
 import { piiService } from '../services/piiService';
 import { applicableLawFor, toPresentableGoldenCase } from '../../../core/workspace/legacyCaseAdapter';
 import { localCalendarDateString, validateIncidentDate } from '../../../core/workspace/incidentDateValidation';
+import { calculateCaseloadStats } from '../../../core/workspace/caseloadStats';
 import Spinner from './common/Spinner';
 import Modal from './common/Modal';
 import { Language, useLocalization } from '../hooks/useLocalization';
@@ -46,21 +47,6 @@ const urgencyLabel: Record<Case['urgency'], string> = {
     HIGH: 'High',
     MEDIUM: 'Medium',
     LOW: 'Low',
-};
-
-/** The fields every real source can contribute to an honest caseload count. */
-type CaseloadCase = {
-    id: string;
-    cnrNumber?: string;
-    sectionsInvoked: string[];
-    incidentDate?: string;
-};
-
-type CaseloadStats = {
-    total: number;
-    cnrRecorded: number;
-    sectionsRecorded: number;
-    missingDate: number;
 };
 
 /**
@@ -315,33 +301,11 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
         return () => { active = false; };
     }, []);
 
-    const caseload = useMemo<CaseloadStats | null>(() => {
+    const caseload = useMemo(() => {
         if (ledgerCases === null) return null;
-        // One id is one case in the dashboard. The journal contributes its current statement first;
-        // the mutable workspace fills a missing CNR, section list or incident date for the same id.
-        // That is a view-time union, never a rewrite of the signed journal payload.
-        const byId = new Map<string, CaseloadCase>(ledgerCases.map((entry) => [entry.id, {
-            id: entry.id,
-            cnrNumber: entry.cnrNumber,
-            sectionsInvoked: entry.sectionsInvoked,
-            incidentDate: entry.incidentDate,
-        }]));
-        for (const entry of allCases) {
-            const recorded = byId.get(entry.id);
-            byId.set(entry.id, {
-                id: entry.id,
-                cnrNumber: recorded?.cnrNumber || entry.cnrNumber,
-                sectionsInvoked: recorded?.sectionsInvoked.length ? recorded.sectionsInvoked : entry.sectionsInvoked,
-                incidentDate: recorded?.incidentDate || entry.incidentDate,
-            });
-        }
-        const cases = [...byId.values()];
-        return {
-            total: cases.length,
-            cnrRecorded: cases.filter((entry) => Boolean(entry.cnrNumber)).length,
-            sectionsRecorded: cases.filter((entry) => entry.sectionsInvoked.length > 0).length,
-            missingDate: cases.filter((entry) => !entry.incidentDate).length,
-        };
+        // The helper unions display fields but keeps a missing ledger incident date missing for
+        // refusal-oriented statistics; workspace data cannot make a signed row look date-complete.
+        return calculateCaseloadStats(ledgerCases, allCases);
     }, [ledgerCases, allCases]);
 
     const caseloadSubtitle = ledgerStatsError
@@ -353,7 +317,7 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
         { icon: 'fa-folder-open', value: caseload?.total ?? null, title: 'Cases in View', subtitle: caseloadSubtitle ?? 'Ledger + workspace', color: 'bg-blue-500' },
         { icon: 'fa-id-card', value: caseload?.cnrRecorded ?? null, title: 'CNR Recorded', subtitle: caseloadSubtitle ?? 'Cases with a CNR', color: 'bg-indigo-500' },
         { icon: 'fa-gavel', value: caseload?.sectionsRecorded ?? null, title: 'Sections Recorded', subtitle: caseloadSubtitle ?? 'Cases with a section', color: 'bg-emerald-500' },
-        { icon: 'fa-calendar-xmark', value: caseload?.missingDate ?? null, title: 'Date Missing', subtitle: caseloadSubtitle ?? 'Cannot determine applicable law', color: 'bg-amber-500' },
+        { icon: 'fa-calendar-xmark', value: caseload?.missingDate ?? null, title: 'Date Missing', subtitle: caseloadSubtitle ?? 'Incident date needed for statutory treatment', color: 'bg-amber-500' },
     ];
 
     useEffect(() => {
