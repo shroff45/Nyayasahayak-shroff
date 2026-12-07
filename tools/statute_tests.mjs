@@ -21,6 +21,7 @@ const esbuild = path.join(repoRoot, 'node_modules', '.bin', 'esbuild');
 const modules = {
     adapter: 'src/core/workspace/legacyCaseAdapter.ts',
     interlock: 'src/core/services/forensicInterlock.ts',
+    gateSelector: 'src/personas/police/utils/chargeSheetGateEligibility.ts',
 };
 
 for (const [name, source] of Object.entries(modules)) {
@@ -48,6 +49,11 @@ const {
     GOLDEN_WORKSPACE_SCHEMA,
 } = await import(path.join(bundleDir, 'adapter.mjs'));
 const { isForensicVideoMandatory, BNS_EFFECTIVE_DATE, validateForensicCompliance } = await import(path.join(bundleDir, 'interlock.mjs'));
+const {
+    gateCaseForChargeSheet,
+    selectChargeSheetGateCase,
+    INCIDENT_DATE_MISSING_REASON,
+} = await import(path.join(bundleDir, 'gateSelector.mjs'));
 
 let pass = 0;
 let fail = 0;
@@ -330,7 +336,56 @@ test('the adjournment count is a default, not a measurement', () => {
         'the two literals must be described as defaults in the file that writes them');
 });
 
-console.log('\n=== C. BNSS s.176(3) interlock respects the same boundary ===');
+console.log('\n=== C. charge-sheet route selection preserves a refusal for missing ledger dates ===');
+const chargeSheetCase = (overrides = {}) => ({
+    id: 'CASE-D14',
+    cnrNumber: 'CNR-D14',
+    filingDate: '2024-07-05',
+    incidentDate: undefined,
+    sectionsInvoked: ['103'],
+    recordIndex: 1,
+    loggedAt: '2024-07-05T09:00:00.000Z',
+    raw: {},
+    ...overrides,
+});
+const chargeSheetRow = (caseData) => {
+    const eligibility = gateCaseForChargeSheet(caseData);
+    return eligibility.kind === 'gatable'
+        ? { kind: 'gatable', caseData }
+        : {
+            kind: 'excluded',
+            caseData,
+            exclusion: { id: caseData.id, label: caseData.cnrNumber ?? caseData.id, reason: eligibility.reason },
+        };
+};
+test('selected-case route refuses a same-id dated workspace row when the ledger row lacks incidentDate', () => {
+    const ledgerRefusal = chargeSheetCase({ incidentDate: undefined });
+    const datedWorkspaceRow = chargeSheetCase({ incidentDate: '2024-06-28', recordIndex: -1 });
+    // Even if duplicate rows are presented in the wrong order, a refusal wins for this id.
+    const rows = [chargeSheetRow(datedWorkspaceRow), chargeSheetRow(ledgerRefusal)];
+    const selected = selectChargeSheetGateCase(rows, undefined, { id: ledgerRefusal.id });
+    assert.equal(selected.kind, 'refused');
+    assert.equal(selected.caseData, ledgerRefusal);
+    assert.equal(selected.reason, INCIDENT_DATE_MISSING_REASON);
+});
+test('caseId, CNR and selected-case routes all admit a dated ledger row', () => {
+    const datedLedger = chargeSheetCase({ incidentDate: '2024-06-28' });
+    const rows = [chargeSheetRow(datedLedger)];
+    for (const selected of [
+        selectChargeSheetGateCase(rows, datedLedger.id, null),
+        selectChargeSheetGateCase(rows, datedLedger.cnrNumber, null),
+        selectChargeSheetGateCase(rows, undefined, { id: datedLedger.id }),
+    ]) {
+        assert.equal(selected.kind, 'gatable');
+        assert.equal(selected.caseData, datedLedger);
+    }
+});
+test('selected-case route has no invented selection when no row matches', () => {
+    const rows = [chargeSheetRow(chargeSheetCase({ incidentDate: '2024-06-28' }))];
+    assert.deepEqual(selectChargeSheetGateCase(rows, undefined, { id: 'CASE-NOT-ON-THIS-DEVICE' }), { kind: 'none' });
+});
+
+console.log('\n=== D. BNSS s.176(3) interlock respects the same boundary ===');
 test('a 7-year-plus offence after commencement triggers the interlock', () => {
     const r = isForensicVideoMandatory(['103'], 'BNS', new Date('2024-09-01'));
     assert.equal(r.isMandatory, true);
@@ -353,7 +408,7 @@ test('the exported commencement constant is the date the statutes actually came 
     assert.equal(BNS_EFFECTIVE_DATE.toISOString().slice(0, 10), '2024-07-01');
 });
 
-console.log('\n=== D. the interlock\'s video leg accepts a verified exhibit (a defect that locked honest callers) ===');
+console.log('\n=== E. the interlock\'s video leg accepts a verified exhibit (a defect that locked honest callers) ===');
 const token = {
     tokenId: 'TOK-1', caseId: 'C-1', investigatingOfficerId: 'SI-1', investigatingOfficerName: 'SI Kumar',
     forensicExpertId: 'FSL-9', forensicExpertName: 'Dr Rao', forensicExpertDesignation: 'Scientist B',
