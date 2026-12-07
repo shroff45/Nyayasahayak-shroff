@@ -700,15 +700,14 @@ const main = async () => {
     const expect = {
         locker: ['Evidence Locker', 'Exhibits in the ledger (0)', 'Reading the journal'],
         certificate: ['Section 63 Certificate', 'Reading the ledger'],
-        // Without a case in the store there is nothing to interlock against, so the top-level route
-        // is expected to show the picker and NOT the gate. The gate itself is only asserted on the
-        // deep link, where a case id is named - and there it must render its pending panel rather
-        // than the blank it used to return before it had an answer.
+        // Without a case in the store there is nothing to interlock against, so both the top-level
+        // route and a guessed deep link must withhold the gate. A path parameter alone is not a case
+        // record and must not create a placeholder that mounts the statutory component.
         gate: ['Charge Sheet', 'Forensic Interlock'],
         custody: ['Chain of Custody', 'Reading the journal'],
         certificateDeep: ['Section 63 Certificate', 'Reading the ledger'],
         generator: ['BSA Section 63 Certificate Generator', 'Step 1: Device Information', 'IMEI'],
-        gateDeep: ['Charge Sheet', 'Forensic Interlock', 'BNSS Sec 176(3)', 'Submission stays closed'],
+        gateDeep: ['Charge Sheet', 'Forensic Interlock'],
         custodyDeep: ['Chain of Custody'],
         integrity: ['integrity_check_title', 'This compares two hash values', 'integrity_run'],
         // Q9: the About page is where this project describes itself, so it is rendered here rather
@@ -740,14 +739,17 @@ const main = async () => {
         for (const text of sentinels) if (!html.includes(text)) missing.push(`${name}: "${text}"`);
         for (const ghost of retired) if (html.includes(ghost)) stale.push(`${name}: "${ghost}"`);
     }
+    const guessedGateMounted = typeof rendered?.gateDeep === 'string'
+        && rendered.gateDeep.includes('BNSS Sec 176(3)');
     check(
         'Every wired screen mounts, and mounts on the store rather than a fixture',
-        !renderFailure && missing.length === 0 && stale.length === 0,
+        !renderFailure && missing.length === 0 && stale.length === 0 && !guessedGateMounted,
         renderFailure
             ? `the screens could not even be rendered:\n             ${renderFailure}`
             : `${Object.keys(expect).length} renders (six top-level routes, three deep links with a path param, and the wizard mounted directly) through AuthProvider/WorkspaceProvider/ToastProvider, the same stack main.tsx installs. `
               + `The ledger pages show their own empty-journal copy - "Exhibits in the ledger (0)", "Reading the journal" - because there is nothing in the store yet, which is the opposite of the demo data these pages used to carry. `
-              + (missing.length ? `missing: ${missing.join('; ')}` : 'no retired fixture strings (' + retired.join(', ') + ') reappeared' + (stale.length ? ` except ${stale.join('; ')}` : '')) + '.'
+              + (missing.length ? `missing: ${missing.join('; ')}` : 'no retired fixture strings (' + retired.join(', ') + ') reappeared' + (stale.length ? ` except ${stale.join('; ')}` : ''))
+              + (guessedGateMounted ? '; a guessed case id mounted the statutory gate without a stored case' : '') + '.'
     );
 
     // Comments are stripped for every claim below, and deliberately so: this project's source is
@@ -843,9 +845,8 @@ const main = async () => {
             + (intakeLie.length ? `the review heading still claims: ${intakeLie.join(', ')}. ` : '')
             + 'CitizenComplaint files through `addBlock` - the only writer of `kind:\'CASE\'`, which is what '
               + '`listCases` can read - with `id`, both names as typed, `sectionsInvoked`, `incidentDate` '
-              + 'carried explicitly (omitting it lets `readCase` fall back to `filingDate`, which moves '
-              + 'pre-01-07-2024 conduct across the BNS commencement line and flips the s.176(3) interlock: '
-              + 'tests/citizen_intake_ledger.test.ts proves both halves), `filingDate`, `isZeroFir`, and a '
+              + 'carried explicitly (omitting it leaves the ledger projection undated; filingDate is not '
+              + 'evidence of incident time, as the D20 regression test proves), `filingDate`, `isZeroFir`, and a '
               + 'CNR only if the citizen typed one. The receipt then prints what the ledger answered - index, '
               + 'digest, whether it persisted, whether it is anchored - and says plainly that nothing reached '
               + 'a police station or a court. `applicableLaw` is deliberately not stored: the date decides '

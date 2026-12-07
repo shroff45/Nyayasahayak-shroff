@@ -29,6 +29,10 @@ import { useToast } from '../../../shared/hooks/useToast';
 import { useWorkspace } from '../../../core/context/WorkspaceContext';
 import type { LedgerRecord } from '../../../core/trust/ledger.ts';
 import type { ForensicVideoMetadata, ForensicVisitToken, OverrideReason } from '../../../types/forensic.types';
+import {
+    gateCaseForChargeSheet,
+    INCIDENT_DATE_MISSING_REASON,
+} from '../utils/chargeSheetGateEligibility';
 
 type OverrideShape = NonNullable<import('../../../types/forensic.types').ForensicCompliance['override']>;
 
@@ -104,11 +108,9 @@ const ChargeSheetGatePage: React.FC = () => {
             reason,
         });
         const rowForLedgerCase = (entry: LedgerCase): GateCaseRow => {
-            if (entry.incidentDate || entry.filingDate) return { kind: 'gatable', caseData: entry };
-            const exclusion = exclusionFor(
-                entry,
-                'No incident or filing date is recorded, so this app will not decide whether the BNS or the IPC applies.'
-            );
+            const eligibility = gateCaseForChargeSheet(entry);
+            if (eligibility.kind === 'gatable') return { kind: 'gatable', caseData: entry };
+            const exclusion = exclusionFor(entry, INCIDENT_DATE_MISSING_REASON);
             return { kind: 'excluded', caseData: entry, exclusion };
         };
 
@@ -146,16 +148,13 @@ const ChargeSheetGatePage: React.FC = () => {
     );
 
     const kase = useMemo(() => {
-        if (caseId) {
-            return requestedRow?.kind === 'gatable'
-                ? requestedRow.caseData
-                : requestedRow
-                    ? null
-                    : { id: caseId, sectionsInvoked: [], recordIndex: -1, loggedAt: '', raw: {} };
-        }
-        const fallback = selectedCase ? listCases(records).find((e) => e.id === selectedCase.id) ?? null : null;
-        return fallback;
-    }, [caseId, requestedRow, selectedCase, records]);
+        const row = caseId
+            ? requestedRow
+            : selectedCase
+                ? caseRows.find((candidate) => candidate.caseData.id === selectedCase.id) ?? null
+                : null;
+        return row?.kind === 'gatable' ? row.caseData : null;
+    }, [caseId, requestedRow, selectedCase, caseRows]);
 
     const exhibits = useMemo<LedgerExhibit[]>(
         () => (kase ? exhibitsForCase(records, kase.id) : []),
@@ -414,8 +413,8 @@ const ChargeSheetGatePage: React.FC = () => {
                     {gateExclusions.length > 0 && (
                         <p className="text-sm text-amber-400/90 mb-2" role="status">
                             {gateExclusions.length} case{gateExclusions.length === 1 ? '' : 's'} listed below
-                            cannot be gated: no incident or filing date is recorded, so this app will not
-                            decide whether the BNS or the IPC applies.{' '}
+                            cannot be gated because the incident date is missing. This build cannot open the
+                            statutory gate for those rows.{' '}
                             <span className="text-slate-400">
                                 ({gateExclusions.map((e) => e.label).join(', ')})
                             </span>

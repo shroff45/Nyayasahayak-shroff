@@ -238,10 +238,10 @@ Re-run the proof:
 
 ```bash
 node tools/ledger_repro.cjs          # 37 claims, exit non-zero if any fails
-npm test                             # 63 tests (trust primitives, ledger, custody, the s.63
+npm test                             # 66 tests (trust primitives, ledger, custody, the s.63
                                      # certificate document, the persistence probe, the citizen
-                                     # intake's round trip through the real façade) + 22 statutory
-                                     # tests
+                                     # intake's round trip through the real façade, and charge-sheet
+                                     # date eligibility) + 23 statutory tests
 npx playwright test                  # one chained journey in a real browser, against the build
 ```
 

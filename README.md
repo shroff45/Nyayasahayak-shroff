@@ -134,9 +134,9 @@ CI is a single job (`.github/workflows/ci.yml`) running all of this on every pul
 
 ```bash
 npm run typecheck             # tsc over the app and over the e2e project; 0 errors in both
-npm test                      # 63 node tests (trust primitives, ledger, custody, the s.63
+npm test                      # 66 node tests (trust primitives, ledger, custody, the s.63
                               # certificate, the intake's round trip through the real façade, the
-                              # session signature) + 22 statutory tests over the commencement dates
+                              # session signature, and charge-sheet date eligibility) + 23 statutory tests over the commencement dates
 node tools/ledger_repro.cjs   # 37 claims this repository makes about itself; non-zero exit if a
                               # sentence in the app stops matching its code
 npm run build                 # then tools/check_bundle_size.mjs: every asset under 660,000 bytes

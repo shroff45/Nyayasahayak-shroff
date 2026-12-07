@@ -101,18 +101,16 @@ test('incidentDate is the field that carries legal weight, so the reader must ne
     assert.equal(derived.applicableAct, 'IPC', 'the date the record carries is what routes the case to the IPC');
     assert.equal(derived.isMandatory, false);
 
-    // Now the same complaint with `incidentDate` omitted - the exact regression D20 guards against.
+    // The same complaint with `incidentDate` omitted remains undated. A filing date is not evidence
+    // of when conduct occurred, so this row must be refused by statutory presentation/gating rather
+    // than being silently moved across the BNS commencement boundary.
     const ledger2 = await freshJournal();
     const dropped = { ...withDate } as Record<string, unknown>;
     delete dropped.incidentDate;
     await addBlock(dropped);
     const readBack = findCase(await ledger2.records(), withDate.id)!;
-    assert.equal(
-        readBack.incidentDate, '2026-10-19T09:00:00.000Z',
-        'readCase falls back to filingDate, which silently turns 2023 conduct into post-commencement conduct'
-    );
-    const flipped = isForensicVideoMandatory(['303'], 'BNS', new Date(readBack.incidentDate!));
-    assert.equal(flipped.applicableAct, 'BNS', 'and the guard flips - which is why the intake never omits the field');
+    assert.equal(readBack.incidentDate, undefined, 'readCase must not infer incidentDate from filingDate');
+    assert.equal(readBack.filingDate, '2026-10-19T09:00:00.000Z', 'the distinct filing date remains readable');
 });
 
 test('the receipt can honestly say the row is anchored, because the proof is retrievable', async () => {

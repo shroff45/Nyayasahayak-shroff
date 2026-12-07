@@ -190,7 +190,7 @@ export const readCase = (record: LedgerRecord): LedgerCase | null => {
         caseType: str(data.caseType),
         summary: str(data.summary),
         filingDate: str(data.filingDate),
-        incidentDate: str(data.incidentDate) ?? str(data.filingDate),
+        incidentDate: str(data.incidentDate),
         sectionsInvoked: sectionListOf(data.sectionsInvoked).length
             ? sectionListOf(data.sectionsInvoked)
             : sectionListOf(data.invokedActs),
