@@ -1500,6 +1500,55 @@ const main = async () => {
                 : 'both case views still render their localized no-selection message before another screen selects a case.')
     );
 
+    // --------------------------------------------------------------------------- D22 + D24 / claim 37
+    //
+    // A card that opens the only re-verification and certificate controls must be a control itself,
+    // not a clickable div a keyboard user cannot reach. Its expanded panel contains other controls,
+    // so the native button is the card header and the detail is its sibling — wrapping every control
+    // inside a button would exchange one accessibility defect for invalid nested interactive content.
+    // The verifier is equally useless when it is a typed URL rather than a judge-nav destination, so
+    // this claim pins the only exhibit toggle and the only verifier nav entry to their protected route
+    // and to the browser journey that follows the link.
+    const LOCKER = 'src/personas/police/pages/EvidenceLocker.tsx';
+    const JUDGE_NAV = 'src/shared/layout/JudgeLayout.tsx';
+    const E2E_JOURNEY = 'tests/e2e/full-chain.spec.ts';
+    const lockerCode = codeOnly(LOCKER);
+    const judgeNavCode = codeOnly(JUDGE_NAV);
+    const e2eJourney = codeOnly(E2E_JOURNEY);
+    const exhibitToggleButtons = [...lockerCode.matchAll(
+        /<button\s+type="button"\s+onClick=\{\(\) => setSelectedId\(selectedId === exhibit\.id \? null : exhibit\.id\)\}\s+aria-expanded=\{selectedId === exhibit\.id\}\s+aria-controls=\{`exhibit-\$\{exhibit\.recordIndex\}-details`\}\s+className="[^"]*\bfocus-visible:ring-2[^"]*"\s*>/g
+    )];
+    const clickableExhibitDivs = [...lockerCode.matchAll(
+        /<div\b[^>]*\bonClick=\{\(\) => setSelectedId\(selectedId === exhibit\.id \? null : exhibit\.id\)\}/g
+    )];
+    const detailPanels = [...lockerCode.matchAll(
+        /selectedId === exhibit\.id &&\s*\(\s*<div\b(?=[^>]*\bid=\{`exhibit-\$\{exhibit\.recordIndex\}-details`\})/g
+    )];
+    const toggleAt = exhibitToggleButtons[0]?.index ?? -1;
+    const detailsAt = lockerCode.indexOf('{selectedId === exhibit.id && (', toggleAt);
+    const toggleClosesBeforeDetails = toggleAt >= 0 && detailsAt > toggleAt
+        && lockerCode.indexOf('</button>', toggleAt) >= 0
+        && lockerCode.indexOf('</button>', toggleAt) < detailsAt;
+    const verifierNavEntries = [...judgeNavCode.matchAll(
+        /\{\s*path:\s*['"]\/judge\/verify['"]\s*,\s*label:\s*['"]Integrity Verifier['"][\s\S]{0,180}?\}/g
+    )];
+    const verifierRoute = /<Route\s+element=\{<ProtectedRoute\s+allowedRoles=\{\['JUDGE'\]\}\s*\/>\}>[\s\S]*?<Route\s+path="\/judge"\s+element=\{<JudgeLayout\s*\/>\}>[\s\S]*?<Route\s+path="verify"\s+element=\{<React\.Suspense\b[\s\S]{0,180}<HashVerifierPage\s*\/>[\s\S]{0,160}<\/React\.Suspense>\}\s*\/>/.test(appCode);
+    const browserJourneyUsesVerifierNav = e2eJourney.includes("page.getByRole('link', { name: 'Integrity Verifier' })")
+        && e2eJourney.includes('await verifierLink.click();')
+        && e2eJourney.includes('await page.waitForURL(/\\/judge\\/verify$/);');
+    check(
+        'Exhibit details use one keyboard button, and judges can reach the verifier from navigation',
+        lockerCode.includes('{exhibits.map((exhibit) => (')
+            && exhibitToggleButtons.length === 1 && clickableExhibitDivs.length === 0
+            && detailPanels.length === 1 && toggleClosesBeforeDetails
+            && verifierNavEntries.length === 1 && verifierRoute && browserJourneyUsesVerifierNav,
+        `exhibit-map present=${lockerCode.includes('{exhibits.map((exhibit) => (')}; keyboard toggle button(s)=${exhibitToggleButtons.length}; `
+            + `clickable exhibit div(s)=${clickableExhibitDivs.length}; linked detail panel(s)=${detailPanels.length}; `
+            + `detail is outside toggle button=${toggleClosesBeforeDetails}; verifier nav entry(ies)=${verifierNavEntries.length}; `
+            + `protected verifier route=${verifierRoute}; E2E follows nav=${browserJourneyUsesVerifierNav}. `
+            + 'Every floor is exact: deleting the card, its button, the nav entry or its route cannot turn this into a vacuous pass.'
+    );
+
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);
     if (fail === 0) {
         console.log('Verdict: the ledger does the three things the app asks of it - it detects');

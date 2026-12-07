@@ -603,13 +603,19 @@ const EvidenceLocker: React.FC = () => {
                 {exhibits.map((exhibit) => (
                     <div
                         key={exhibit.recordIndex}
-                        onClick={() => setSelectedId(selectedId === exhibit.id ? null : exhibit.id)}
-                        className={`bg-slate-800/50 border rounded-xl p-4 cursor-pointer transition-all ${selectedId === exhibit.id
+                        className={`bg-slate-800/50 border rounded-xl transition-all ${selectedId === exhibit.id
                             ? 'border-blue-500 ring-1 ring-blue-500/50'
                             : 'border-slate-700 hover:border-slate-600'
                             }`}
                     >
-                        <div className="flex items-start justify-between gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedId(selectedId === exhibit.id ? null : exhibit.id)}
+                            aria-expanded={selectedId === exhibit.id}
+                            aria-controls={`exhibit-${exhibit.recordIndex}-details`}
+                            className="w-full p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 rounded-xl"
+                        >
+                            <div className="flex items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0">
                                 <div className="p-2 bg-slate-700 rounded-lg">
                                     <FileText className="w-5 h-5 text-slate-400" />
@@ -651,10 +657,11 @@ const EvidenceLocker: React.FC = () => {
                                     </span>
                                 )}
                             </div>
-                        </div>
+                            </div>
+                        </button>
 
                         {selectedId === exhibit.id && (
-                            <div className="mt-4 pt-4 border-t border-slate-700 space-y-3">
+                            <div id={`exhibit-${exhibit.recordIndex}-details`} className="mx-4 mb-4 pt-4 border-t border-slate-700 space-y-3">
                                 <div className="grid grid-cols-2 gap-4">
                                     <div>
                                         <p className="text-xs text-slate-500 mb-1">SHA-256 of the exhibit</p>
