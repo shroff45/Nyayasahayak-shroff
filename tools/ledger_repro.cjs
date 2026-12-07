@@ -1404,6 +1404,39 @@ const main = async () => {
                 + `docs/TRUST_MODEL.md says ${trustStatutes}. All three must agree.`
     );
 
+    // --------------------------------------------------------------------------- D40 / claim 35
+    //
+    // A dashboard literal compiles and localises perfectly while claiming it measured a user's
+    // caseload. StatCard is therefore allowed to render a number only when its value expression is
+    // computed; each live call site is inspected, and a floor prevents the rule passing because all
+    // cards silently vanished. The component can render null as an honest unavailable state while
+    // the ledger loads or refuses, so neither loading nor an empty caseload needs a placeholder.
+    const TRIAGE = 'src/features/main/components/CaseIntakeTriage.tsx';
+    const triageCode = codeOnly(TRIAGE);
+    const statCards = [...triageCode.matchAll(/<StatCard\b[\s\S]*?\/>/g)].map((match) => match[0]);
+    const cardsWithoutValue = statCards
+        .map((card, index) => ({ card, index: index + 1 }))
+        .filter(({ card }) => !/\bvalue\s*=\s*\{[^}]+\}/.test(card));
+    const literalStatValues = statCards
+        .map((card, index) => ({ index: index + 1, values: [...card.matchAll(/\bvalue\s*=\s*\{\s*[+-]?\d+(?:\.\d+)?\s*\}/g)] }))
+        .filter(({ values }) => values.length > 0)
+        .map(({ index, values }) => `StatCard #${index}: ${values.map((value) => value[0]).join(', ')}`);
+    const caseloadBacked = /\bconst caseload\s*=\s*useMemo/.test(triageCode)
+        && /\bconst caseloadCards\s*=\s*\[/.test(triageCode)
+        && /\bvalue\s*=\s*\{card\.value\}/.test(triageCode);
+    check(
+        'Live StatCard values are computed from the caseload, never numeric literals',
+        statCards.length >= 1 && cardsWithoutValue.length === 0 && literalStatValues.length === 0 && caseloadBacked,
+        statCards.length === 0
+            ? 'no live StatCard call sites found - this rule has a floor so deleting the whole dashboard cannot pass it vacuously'
+            : `${statCards.length} live StatCard call site(s) inspected; `
+                + (cardsWithoutValue.length ? `missing value expression: ${cardsWithoutValue.map(({ index }) => `#${index}`).join(', ')}; ` : '')
+                + (literalStatValues.length ? `numeric literals found: ${literalStatValues.join(' | ')}; ` : '')
+                + (caseloadBacked
+                    ? 'each call passes card.value from the ledger/workspace caseload view; null renders unavailable, while a loaded empty view renders computed 0.'
+                    : 'the card call is not backed by the named caseload view.')
+    );
+
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);
     if (fail === 0) {
         console.log('Verdict: the ledger does the three things the app asks of it - it detects');

@@ -72,6 +72,7 @@ And after D28 (PR #9), same command:
 | after 4(a)-iv(a) | 141 files (37,857 lines) / 121 reachable / 20 unreachable — a `GateCaseRow` union makes every undated charge-sheet case an explicit disabled row; `LedgerEntry.data` is `unknown`, so a journal payload must be narrowed before a screen reads it. No persistence key changed in this commit. |
 | after 4(a)-iv(b) | 141 files (38,006 lines) / 121 reachable / 20 unreachable — the mutable workspace is golden-v1; live legacy-module importers 10 → 8 and the cross-module `Case` namer census 6 → 4. The four are not four legacy-shape readers: `WorkspaceContext`, `CaseIntakeTriage`, and `geminiService` still import non-case types from the legacy module while naming golden `Case`; only `legacyCaseAdapter` actually describes historical fields. -iv(c) relocates those types, then deletes the module. |
 | after 4(a)-iv(c) | 140 files (38,004 lines) / 120 reachable / 20 unreachable — `features/main/types.ts` is deleted. The five surviving non-case contracts moved to `src/types.ts`; the historical workspace record shape is private to `legacyCaseAdapter.ts`. `--check` is the existence proof: no unresolved import and the removed module cannot be named by the model resolver. |
+| after D40 | 140 files (38,092 lines) / 120 reachable / 20 unreachable — the intake statistics are a read-only ledger/workspace union, and claim 35 rejects numeric `StatCard` value literals. No case or ledger schema changed. |
 
 All three blocks stay: the first is the baseline this plan was written against, and quietly restating
 history as the current number is how a plan stops being falsifiable. One caution while reading them:
@@ -680,3 +681,21 @@ and ledger JSON is unknown, (b) mutable workspaces are golden-v1 while signed jo
 projected-on-read, (c) the legacy shared module is deleted. D38 (the two `selectedCase={null}`
 routes) remains a separately registered feature decision; D40's fabricated dashboard statistics
 remain a separately registered honesty-rule gap. Neither is folded into a model refactor.
+
+
+### 6.14 D40, executed — dashboard counts are now data claims with a source
+
+The four hardcoded `StatCard` values did not become differently worded placeholders. They were
+replaced by a combined caseload view: `getLedger().records()` feeds `listCases`, workspace records
+fill missing data for the same id, and neither path writes the journal. The cards now say only what
+that view can establish: **Cases in View**, **CNR Recorded**, **Sections Recorded**, and **Date
+Missing**. The prior labels — Critical, Pending Review, Active Trials, Closed This Month — had no
+field or event behind them, so keeping their labels with new arithmetic would still have been a
+fabricated claim.
+
+A pending or unreadable ledger produces an em dash and an explicit status, never an impressive zero;
+a loaded empty union produces a computed zero. Claim 35 walks every live `<StatCard>` call, rejects a
+numeric literal in `value={…}`, requires a value expression and a real caseload backing, and has a
+floor so deleting every call cannot pass vacuously. Both plants failed (literal `3`, then zero cards),
+and the restored tree is 35/35. The claim count moved in the same commit in About, README and
+TRUST_MODEL, as claim 31 requires.
