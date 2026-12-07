@@ -93,9 +93,11 @@ summary. Where the app's model of a provision is thin, it says so instead of qui
   by the State Government within five years*. Delhi High Court treated the requirement as directory in
   *Suresh Kumar Singh* (2025:DHC:1337). `src/core/services/forensicInterlock.ts` implements those
   conditions and reports which one it used.
-- **Commencement, 1 July 2024** — conduct before that date is still governed by the IPC, so the
-  incident date decides which Act an analysis speaks under, and an unusable date fails toward the older,
-  more lenient code. `tools/statute_tests.mjs` runs both sides of that boundary.
+- **Commencement, 1 July 2024** — conduct before that date is still governed by the IPC, so a genuine
+  incident date decides which Act an analysis speaks under. Missing incident dates are refused by
+  presentation and the charge-sheet gate; filing dates are never used as evidence of incident time.
+  Both case writers require a strict, non-future date before saving. `tools/statute_tests.mjs` runs both
+  sides of the commencement boundary.
 - **BNSS s.173(1)(ii)** — a copy of the FIR to the complainant, free of cost, within **three days**. That
   is the countdown on the intake receipt, and it is three days, not the 24 hours or 72 hours that
   circulated in earlier drafts of this project's notes.

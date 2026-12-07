@@ -44,6 +44,23 @@ a key nobody vouches for is a self-assessment, and `verifyRecord` says so rather
 - **Detectability against a writer, not just a reader.** This is the property the previous implementation lacked. An adversary who can edit `localStorage` can recompute every leaf digest, relink every `previousDigest` and re-fold the head — and is still caught, because the anchor's Merkle root lives inside a signature made by a key the store does not contain. `tools/ledger_repro.cjs` section A performs exactly that attack and requires it to fail.
 - **Portability.** `exportCertificate(i)` emits `{record, proof, anchor, signature}`. A third party with the pinned public key can verify it offline, with no access to this browser, no network and no copy of the app state.
 
+### Statutory date provenance (D14)
+
+A filing date is administrative timing, not evidence of when an incident occurred. Ledger reads never
+substitute `filingDate` for a missing `incidentDate`; a filing-date-only case remains undated and is
+excluded from the charge-sheet gate. The disabled row stays visible and counted, and explains that this
+build cannot open its statutory gate. The older-shape adapter likewise refuses a case without an actual
+incident date rather than presenting a filing-date proxy.
+
+Mutable workspace caches use a `golden-v2` marker. On the one-time migration of any cache without that
+marker, an `incidentDate` whose trimmed value equals its `filingDate`'s trimmed value is cleared while
+the filing-date string is kept exactly. Differing incident dates are kept. This is intentionally
+conservative: `golden-v1` discarded provenance, so a genuine same-day incident is indistinguishable from
+a proxy and is also cleared. The case remains disabled until corrected; this build does not yet provide
+an in-app correction control. The immutable `nyaya:ledger:v1:records` bytes are never rewritten or
+augmented with synthetic migration records. Both live writers begin with an empty date field and reject
+blank, malformed, or future values before persistence, using the device's local calendar date.
+
 ## 3. What it does **not** establish — say these out loud
 
 1. **Not non-repudiation.** The device key is self-generated and self-pinned on first run: the same
