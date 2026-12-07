@@ -488,8 +488,14 @@ not use filing time as a substitute. Disabled gate rows remain visible and count
 this build cannot open the gate; an in-app correction control is intentionally deferred to a separate
 follow-up PR. The D20 omitted-date fallback regression was inverted rather than deleted, the D40
 Date Missing union now keeps same-id ledger absences missing, and Claim 38 has per-writer/floor plants
-with byte-identical restores. Current measured totals: 70 node tests, 25 statutory tests, and 38
-harness claims.
+with byte-identical restores. The later selected-case bypass follow-up extracts `selectChargeSheetGateCase`
+so both route forms resolve through the same eligibility-tagged rows; Node tests cover an undated
+same-id ledger row beside a dated workspace row, a dated row on both routes, and a missing selection.
+Claim 39 plants the direct journal `.find` bypass and selector-removal floor, restoring the page
+byte-identically after both. The three selector cases run through the existing esbuild path in
+`tools/statute_tests.mjs`, with no added dependency. This is not a mounted-page assertion: the pure
+selector's decision and static page wiring are protected, not refusal rendering. Current measured
+totals: 70 node tests, 28 statutory tests, and 39 harness claims.
 
 ### 6.6 Execution order, with the proof each commit owes
 

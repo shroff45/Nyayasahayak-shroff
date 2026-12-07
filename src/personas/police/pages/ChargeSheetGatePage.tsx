@@ -32,21 +32,12 @@ import type { ForensicVideoMetadata, ForensicVisitToken, OverrideReason } from '
 import {
     gateCaseForChargeSheet,
     INCIDENT_DATE_MISSING_REASON,
+    selectChargeSheetGateCase,
+    type ChargeSheetGateExclusion,
+    type ChargeSheetGateRow,
 } from '../utils/chargeSheetGateEligibility';
 
 type OverrideShape = NonNullable<import('../../../types/forensic.types').ForensicCompliance['override']>;
-
-type GateExclusion = { id: string; label: string; reason: string };
-
-/**
- * The charge-sheet list is not a `LedgerCase[]`: a row can be a genuine record the interlock may
- * evaluate, or a case the adapter refused because its governing code cannot be determined. The
- * second state remains a row on purpose. A side list of exclusions was auditable but easy to miss;
- * a disabled row keeps the denominator and the reason beside the case it belongs to.
- */
-type GateCaseRow =
-    | { kind: 'gatable'; caseData: LedgerCase }
-    | { kind: 'excluded'; caseData: LedgerCase; exclusion: GateExclusion };
 
 const REASONS: { value: OverrideReason; label: string }[] = [
     { value: 'FORENSIC_TEAM_UNAVAILABLE', label: 'Forensic team not available' },
@@ -102,12 +93,12 @@ const ChargeSheetGatePage: React.FC = () => {
     // Both paths end in the same union view model. An undated record is a disabled row, rather than
     // being dropped from the denominator or made into a Link that lets the user try the gate anyway.
     const { caseRows, gateExclusions } = useMemo(() => {
-        const exclusionFor = (entry: LedgerCase, reason: string): GateExclusion => ({
+        const exclusionFor = (entry: LedgerCase, reason: string): ChargeSheetGateExclusion => ({
             id: entry.id,
             label: `${entry.cnrNumber || entry.id}${entry.complainant ? ` · ${entry.complainant}` : ''}`,
             reason,
         });
-        const rowForLedgerCase = (entry: LedgerCase): GateCaseRow => {
+        const rowForLedgerCase = (entry: LedgerCase): ChargeSheetGateRow => {
             const eligibility = gateCaseForChargeSheet(entry);
             if (eligibility.kind === 'gatable') return { kind: 'gatable', caseData: entry };
             const exclusion = exclusionFor(entry, INCIDENT_DATE_MISSING_REASON);
@@ -142,19 +133,11 @@ const ChargeSheetGatePage: React.FC = () => {
         };
     }, [records, allCases]);
 
-    const requestedRow = useMemo(
-        () => caseId ? caseRows.find((row) => row.caseData.id === caseId || row.caseData.cnrNumber === caseId) ?? null : null,
-        [caseId, caseRows]
+    const selection = useMemo(
+        () => selectChargeSheetGateCase(caseRows, caseId, selectedCase),
+        [caseId, caseRows, selectedCase]
     );
-
-    const kase = useMemo(() => {
-        const row = caseId
-            ? requestedRow
-            : selectedCase
-                ? caseRows.find((candidate) => candidate.caseData.id === selectedCase.id) ?? null
-                : null;
-        return row?.kind === 'gatable' ? row.caseData : null;
-    }, [caseId, requestedRow, selectedCase, caseRows]);
+    const kase = selection.kind === 'gatable' ? selection.caseData : null;
 
     const exhibits = useMemo<LedgerExhibit[]>(
         () => (kase ? exhibitsForCase(records, kase.id) : []),
@@ -466,10 +449,10 @@ const ChargeSheetGatePage: React.FC = () => {
                 </div>
             )}
 
-            {requestedRow?.kind === 'excluded' && (
+            {caseId && selection.kind === 'refused' && (
                 <div role="alert" className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-sm">
                     <p className="font-bold text-amber-300">This case cannot open the charge-sheet gate.</p>
-                    <p className="mt-1 text-slate-300">{requestedRow.exclusion.reason}</p>
+                    <p className="mt-1 text-slate-300">{selection.reason}</p>
                 </div>
             )}
 

@@ -1660,6 +1660,84 @@ const main = async () => {
             + `each plant was restored byte-identically=${plantOutcomes.every(({ restoredExactly }) => restoredExactly)}.`
     );
 
+    // --------------------------------------------------------------------------- D14 selected-case bypass / claim 39
+    //
+    // A filing-date-only ledger case used to be excluded in the docket list but could still open the
+    // statutory gate when WorkspaceContext supplied a same-id dated case and the route had no caseId.
+    // The selector and its Node tests pin the decision; this claim pins the page wiring to that selector
+    // for both route forms, and prevents a listCases(...).find fallback from bypassing eligibility again.
+    const GATE_PAGE = 'src/personas/police/pages/ChargeSheetGatePage.tsx';
+    const GATE_SELECTOR = 'src/personas/police/utils/chargeSheetGateEligibility.ts';
+    const evaluateGateSelectionWiring = () => {
+        const page = codeOnly(GATE_PAGE);
+        const selector = codeOnly(GATE_SELECTOR);
+        const selectionStart = page.indexOf('const fromLedger = listCases(records);');
+        const selectionEnd = page.indexOf('const exhibits =', selectionStart);
+        const selectionBlock = selectionStart >= 0 && selectionEnd > selectionStart
+            ? page.slice(selectionStart, selectionEnd)
+            : '';
+        const selectorImported = /import\s*\{[^}]*\bselectChargeSheetGateCase\b[^}]*\}\s*from\s*['"]\.\.\/utils\/chargeSheetGateEligibility['"]/.test(page);
+        const callSites = [...page.matchAll(
+            /selectChargeSheetGateCase\s*\(\s*caseRows\s*,\s*caseId\s*,\s*selectedCase\s*\)/g
+        )];
+        const selectedCasePath = /caseId\s*\?[\s\S]*?:\s*selectedCase\s*\?/.test(selector);
+        const eligibilityRows = /gateCaseForChargeSheet\(entry\)/.test(page)
+            && /fromLedger\.map\(rowForLedgerCase\)/.test(page)
+            && /fromWorkspace\.map\(rowForLedgerCase\)/.test(page);
+        const selectionBoundFailClosed = /const\s+kase\s*=\s*selection\.kind\s*===\s*['"]gatable['"]\s*\?\s*selection\.caseData\s*:\s*null/.test(page);
+        const selectorHasNoJournalLookup = !/\blistCases\s*\(/.test(selector);
+        const noBypassInSelectionBlock = (selectionBlock.match(/\blistCases\s*\(/g) || []).length === 1
+            && !/\.find\s*\(/.test(selectionBlock);
+        const ok = selectorImported && callSites.length === 1 && selectionBlock.length > 0
+            && selectedCasePath && eligibilityRows && selectionBoundFailClosed
+            && selectorHasNoJournalLookup && noBypassInSelectionBlock;
+        return {
+            ok,
+            detail: `selector import=${selectorImported}; page selector call sites=${callSites.length}; `
+                + `selector handles caseId and selectedCase paths=${selectedCasePath}; `
+                + `both ledger and workspace rows are eligibility-tagged=${eligibilityRows}; `
+                + `gate case is bound only from gatable selection=${selectionBoundFailClosed}; `
+                + `selector has no journal lookup=${selectorHasNoJournalLookup}; `
+                + `selection block has no direct lookup fallback=${noBypassInSelectionBlock}`,
+        };
+    };
+    const gatePagePlantAndRestore = (replacement) => {
+        const absolute = path.join(repoRoot, GATE_PAGE);
+        const original = fs.readFileSync(absolute);
+        let plantDetected = false;
+        let restoredExactly = false;
+        try {
+            const planted = replacement(original.toString('utf8'));
+            if (planted === original.toString('utf8')) return { plantDetected: false, restoredExactly: false };
+            fs.writeFileSync(absolute, planted);
+            plantDetected = !evaluateGateSelectionWiring().ok;
+        } finally {
+            fs.writeFileSync(absolute, original);
+            restoredExactly = Buffer.compare(fs.readFileSync(absolute), original) === 0;
+        }
+        return { plantDetected, restoredExactly };
+    };
+    const gateSelectionPlants = [
+        gatePagePlantAndRestore((source) => source.replace(
+            'selectChargeSheetGateCase(caseRows, caseId, selectedCase)',
+            'caseId ? listCases(records).find((entry) => entry.id === caseId) : selectedCase ? listCases(records).find((entry) => entry.id === selectedCase.id) : null'
+        )),
+        gatePagePlantAndRestore((source) => source.replace(
+            'selectChargeSheetGateCase(caseRows, caseId, selectedCase)',
+            'null'
+        )),
+    ];
+    const gateSelectionPlantsHold = gateSelectionPlants.length === 2
+        && gateSelectionPlants.every(({ plantDetected, restoredExactly }) => plantDetected && restoredExactly);
+    const gateSelectionEvaluation = evaluateGateSelectionWiring();
+    check(
+        'Charge-sheet case selection routes through the fail-closed selector',
+        gateSelectionEvaluation.ok && gateSelectionPlantsHold,
+        `${gateSelectionEvaluation.detail}; direct-lookup and selector-removal plants detected=${gateSelectionPlantsHold} `
+            + `(${gateSelectionPlants.map(({ plantDetected, restoredExactly }) => `${plantDetected}/${restoredExactly}`).join(', ')}); `
+            + `both plants restored byte-identically=${gateSelectionPlants.every(({ restoredExactly }) => restoredExactly)}.`
+    );
+
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);
     if (fail === 0) {
         console.log('Verdict: the ledger does the three things the app asks of it - it detects');
