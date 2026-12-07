@@ -442,7 +442,7 @@ const Nyayabot: React.FC<NyayabotProps> = ({ t, messages, setMessages, currentUs
     }, [stopRecording]);
 
     const speak = (text: string) => {
-        const strippedText = text.replace(/[\#\*\_\`\[\]\(\)\>\-]/g, '');
+        const strippedText = text.replace(/[#*_`\u005B\]()>-]/g, '');
         const utterance = new SpeechSynthesisUtterance(strippedText);
         utterance.lang = 'en-IN';
         window.speechSynthesis.speak(utterance);
