@@ -6,6 +6,7 @@ import { listCases, type LedgerCase } from '../../../shared/utils/ledgerRecords'
 import { geminiService } from '../services/geminiService';
 import { piiService } from '../services/piiService';
 import { applicableLawFor, toPresentableGoldenCase } from '../../../core/workspace/legacyCaseAdapter';
+import { localCalendarDateString, validateIncidentDate } from '../../../core/workspace/incidentDateValidation';
 import Spinner from './common/Spinner';
 import Modal from './common/Modal';
 import { Language, useLocalization } from '../hooks/useLocalization';
@@ -33,6 +34,7 @@ type IntakeCaseDraft = {
     title: string;
     pii?: Record<string, string>;
     cnrNumber: string;
+    incidentDate: string;
     complainant: string;
     respondent: string;
     summary: string;
@@ -131,6 +133,7 @@ const CreateCaseModal: React.FC<{ isOpen: boolean; onClose: () => void; onSave: 
     const [newCaseData, setNewCaseData] = useState<IntakeCaseDraft>({
         title: '',
         cnrNumber: '',
+        incidentDate: '',
         complainant: '',
         respondent: '',
         summary: '',
@@ -138,11 +141,13 @@ const CreateCaseModal: React.FC<{ isOpen: boolean; onClose: () => void; onSave: 
         sectionsText: '',
     });
     const [cnrError, setCnrError] = useState<string | null>(null);
+    const [incidentDateError, setIncidentDateError] = useState<string | null>(null);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         setNewCaseData(prev => ({ ...prev, [name]: value }));
         if (name === 'cnrNumber') setCnrError(null);
+        if (name === 'incidentDate') setIncidentDateError(null);
     };
 
     const handleSubmit = () => {
@@ -150,7 +155,20 @@ const CreateCaseModal: React.FC<{ isOpen: boolean; onClose: () => void; onSave: 
             setCnrError('Enter the CNR issued to this case. This form will not invent an official-looking case number.');
             return;
         }
-        onSave({ ...newCaseData, cnrNumber: newCaseData.cnrNumber.trim() });
+        const validatedIncidentDate = validateIncidentDate(newCaseData.incidentDate);
+        if (!validatedIncidentDate.ok) {
+            setIncidentDateError(validatedIncidentDate.reason === 'required'
+                ? 'Enter the incident date before creating this case.'
+                : validatedIncidentDate.reason === 'future'
+                    ? 'The incident date cannot be in the future.'
+                    : 'Enter a real date in YYYY-MM-DD format.');
+            return;
+        }
+        onSave({
+            ...newCaseData,
+            incidentDate: validatedIncidentDate.value,
+            cnrNumber: newCaseData.cnrNumber.trim(),
+        });
         onClose();
     };
 
@@ -172,6 +190,20 @@ const CreateCaseModal: React.FC<{ isOpen: boolean; onClose: () => void; onSave: 
                         <option value="PIL">Public Interest Litigation</option>
                     </select>
                 </div>
+                <label className="block">
+                    <span className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Incident date *</span>
+                    <input
+                        id="case-incident-date"
+                        name="incidentDate"
+                        type="date"
+                        required
+                        max={localCalendarDateString(new Date())}
+                        value={newCaseData.incidentDate}
+                        onChange={handleChange}
+                        className={inputClass}
+                    />
+                    {incidentDateError && <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{incidentDateError}</p>}
+                </label>
                 <input name="title" value={newCaseData.title} onChange={handleChange} placeholder={t('case_title')} className={inputClass} />
                 <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">Title is used only while drafting this form; it is not stored with the case record.</p>
                 <div className="grid grid-cols-2 gap-4">
@@ -392,7 +424,9 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
     };
 
     const handleCreateCase = (draft: IntakeCaseDraft) => {
-        const today = new Date().toISOString().split('T')[0];
+        const validatedIncidentDate = validateIncidentDate(draft.incidentDate);
+        if (!validatedIncidentDate.ok) return;
+        const filingDate = localCalendarDateString(new Date());
         const newCase: Case = {
             id: crypto.randomUUID(),
             cnrNumber: draft.cnrNumber,
@@ -401,16 +435,15 @@ const CaseIntakeTriage: React.FC<CaseIntakeTriageProps> = ({ t, allCases, setAll
             caseType: draft.caseType,
             summary: draft.summary,
             caseNotes: '',
-            filingDate: today,
+            filingDate,
             status: 'FILED',
             urgency: 'MEDIUM',
             sectionsInvoked: draft.sectionsText.split(',').map(section => section.trim()).filter(Boolean),
             adjournmentsCount: 0,
-            // Intake does not yet collect an incident date (Block 3 debt); keep the documented
-            // filing-date proxy rather than inventing a different source at migration time.
-            incidentDate: today,
+            // This value comes only from the required incident-date draft field, validated above.
+            incidentDate: validatedIncidentDate.value,
             isZeroFir: false,
-            applicableLaw: applicableLawFor(today),
+            applicableLaw: applicableLawFor(validatedIncidentDate.value),
         };
         setAllCases(prev => [newCase, ...prev]);
         setSelectedCase(newCase);

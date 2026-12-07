@@ -13,6 +13,7 @@ import { useCitizenTranslation } from '../../../features/citizen/hooks/useCitize
 // through `appendEvidenceRecord` instead would put the complaint in the journal as an exhibit and make
 // it invisible to the police and judge screens forever.
 import { addBlock } from '../../../services/akhandLedger';
+import { localCalendarDateString, validateIncidentDate } from '../../../core/workspace/incidentDateValidation';
 
 type Language = 'en' | 'hi' | 'gu' | 'ta' | 'te';
 
@@ -28,7 +29,6 @@ interface ExtractedData {
     caseType: string;
     urgency: 'HIGH' | 'MEDIUM' | 'LOW';
     sections: string[];
-    incidentDate: string;
     isZeroFir: boolean;
 }
 
@@ -49,7 +49,7 @@ const CitizenComplaint: React.FC = () => {
     const [textInput, setTextInput] = useState('');
     const [extractedData, setExtractedData] = useState<ExtractedData | null>(null);
     const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
-    const [incidentDate, setIncidentDate] = useState(new Date().toISOString().split('T')[0]);
+    const [incidentDate, setIncidentDate] = useState('');
     const [isZeroFir, setIsZeroFir] = useState(false);
     const [complainant, setComplainant] = useState('');
     const [respondent, setRespondent] = useState('');
@@ -145,13 +145,23 @@ const CitizenComplaint: React.FC = () => {
             caseType,
             urgency,
             sections: sections.length ? sections : ['To be determined'],
-            incidentDate,
             isZeroFir
         });
     };
 
     const handleSubmit = async () => {
         if (!extractedData) return;
+        const validatedIncidentDate = validateIncidentDate(incidentDate);
+        if (!validatedIncidentDate.ok) {
+            const reason = validatedIncidentDate.reason === 'required'
+                ? 'Enter the incident date before saving this complaint.'
+                : validatedIncidentDate.reason === 'future'
+                    ? 'The incident date cannot be in the future.'
+                    : 'Enter a real date in YYYY-MM-DD format.';
+            setError(reason);
+            setSubmissionStatus('error');
+            return;
+        }
         if (!complainant.trim()) {
             // The row is read by three other screens. Filing it with nobody's name on it is how a
             // journal becomes decoration.
@@ -175,10 +185,9 @@ const CitizenComplaint: React.FC = () => {
                 caseType: extractedData.caseType,
                 summary: extractedData.summary,
                 sectionsInvoked: extractedData.sections,
-                // Never omitted. `readCase` falls back to `filingDate` when this key is missing, and a
-                // filing date of today turns a 2023 incident into post-commencement conduct - which
-                // flips forensicInterlock.ts's BNS/IPC guard and therefore the s.176(3) interlock.
-                incidentDate: extractedData.incidentDate,
+                // The explicit date input is validated above; filing time is a separate field and
+                // never supplies or replaces this incident-date value.
+                incidentDate: validatedIncidentDate.value,
                 filingDate: new Date().toISOString(),
                 isZeroFir,
                 // `applicableLaw` is deliberately absent: the code is derived from the date at read
@@ -207,6 +216,7 @@ const CitizenComplaint: React.FC = () => {
         setTranscript('');
         setTextInput('');
         setExtractedData(null);
+        setIncidentDate('');
         setSubmissionStatus('idle');
         setCnrInput('');
         setReceipt(null);
@@ -282,15 +292,17 @@ const CitizenComplaint: React.FC = () => {
             <GlassCard className="p-5" variant="default">
                 <div className="grid md:grid-cols-2 gap-4">
                     <div>
-                        <label className="flex items-center gap-2 text-sm font-bold text-slate-300 mb-2">
+                        <label htmlFor="incident-date" className="flex items-center gap-2 text-sm font-bold text-slate-300 mb-2">
                             <Calendar className="w-4 h-4 text-amber-400" />
-                            {t('complaint_date_of_incident')}
+                            {t('complaint_date_of_incident')} *
                         </label>
                         <input
+                            id="incident-date"
                             type="date"
+                            required
                             value={incidentDate}
                             onChange={(e) => setIncidentDate(e.target.value)}
-                            max={new Date().toISOString().split('T')[0]}
+                            max={localCalendarDateString(new Date())}
                             className="w-full bg-slate-900/50 border border-slate-700/50 rounded-xl px-4 py-3 text-white focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all"
                         />
                     </div>

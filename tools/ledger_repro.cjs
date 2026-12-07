@@ -9,7 +9,7 @@
  * esbuild already in node_modules, installs a localStorage shim, and exercises the shipped
  * module - the same code path the Evidence Locker and the judge's verifier call.
  *
- * Checks in eight groups:
+ * Checks in nine groups:
  *   A zero-knowledge / tamper detection     B persistence, attribution, offline verification
  *   C "post-quantum"                        D the merkleRoot field
  *   E how many ledger copies exist and whether they agree
@@ -811,7 +811,7 @@ const main = async () => {
     const intake = read('src/personas/citizen/pages/CitizenComplaint.tsx');
     const intakeRequired = [
         'addBlock(',
-        'incidentDate: extractedData.incidentDate',
+        'incidentDate: validatedIncidentDate.value',
         'filingDate: new Date().toISOString()',
         'isZeroFir,',
         'Journal Record #',
@@ -1548,6 +1548,111 @@ const main = async () => {
             + `detail is outside toggle button=${toggleClosesBeforeDetails}; verifier nav entry(ies)=${verifierNavEntries.length}; `
             + `protected verifier route=${verifierRoute}; E2E follows nav=${browserJourneyUsesVerifierNav}. `
             + 'Every floor is exact: deleting the card, its button, the nav entry or its route cannot turn this into a vacuous pass.'
+    );
+
+    // --------------------------------------------------------------------------- D14 / claim 38
+    //
+    // There are two live case writers: the citizen's immutable ledger append and CaseIntakeTriage's
+    // workspace insertion. Both must receive an explicit incident-date input, reject blank/invalid/
+    // future values before persistence, and never substitute filing time or the clock. This claim
+    // inspects each call site and proves its own sensitivity by planting both source substitutions,
+    // both missing-guard regressions, and removal of one writer. Every plant is restored byte-for-byte.
+    const CITIZEN_WRITER = 'src/personas/citizen/pages/CitizenComplaint.tsx';
+    const TRIAGE_WRITER = 'src/features/main/components/CaseIntakeTriage.tsx';
+    const WRITER_E2E = 'tests/e2e/full-chain.spec.ts';
+    const evaluateIncidentWriters = () => {
+        const citizen = codeOnly(CITIZEN_WRITER);
+        const triage = codeOnly(TRIAGE_WRITER);
+        const triageHandler = triage.slice(
+            triage.indexOf('const handleCreateCase ='),
+            triage.indexOf('const handleCaseSelect =')
+        );
+        const citizenHandler = citizen.slice(
+            citizen.indexOf('const handleSubmit = async () =>'),
+            citizen.indexOf('const resetForm = () =>')
+        );
+        const ledgerWriterFiles = srcFiles.filter((file) => reachable.has(file) && /\baddBlock\s*\(/.test(codeOnly(file)));
+        const workspaceWriterFiles = srcFiles.filter((file) => reachable.has(file)
+            && /\bsetAllCases\s*\(\s*prev\s*=>\s*\[\s*newCase\b/.test(codeOnly(file)));
+        const citizenGuard = citizenHandler.indexOf('const validatedIncidentDate = validateIncidentDate(incidentDate);');
+        const citizenStop = citizenHandler.indexOf('if (!validatedIncidentDate.ok)', citizenGuard);
+        const citizenReturn = citizenHandler.indexOf('return;', citizenStop);
+        const citizenPersist = citizenHandler.indexOf('await addBlock({');
+        const citizenGuarded = citizenGuard >= 0 && citizenStop > citizenGuard
+            && citizenReturn > citizenStop && citizenPersist > citizenReturn;
+        const triageGuard = triageHandler.indexOf('const validatedIncidentDate = validateIncidentDate(draft.incidentDate);');
+        const triageStop = triageHandler.indexOf('if (!validatedIncidentDate.ok) return;', triageGuard);
+        const triagePersist = triageHandler.indexOf('setAllCases(prev => [newCase, ...prev]);');
+        const triageGuarded = triageGuard >= 0 && triageStop > triageGuard && triagePersist > triageStop;
+        const citizenMapped = /incidentDate:\s*validatedIncidentDate\.value/.test(citizenHandler);
+        const triageMapped = /incidentDate:\s*validatedIncidentDate\.value/.test(triageHandler)
+            && /applicableLaw:\s*applicableLawFor\(validatedIncidentDate\.value\)/.test(triageHandler);
+        const noClockOrFilingProxy = !/incidentDate:\s*(?:today|new Date\s*\(|localCalendarDateString\s*\()/.test(citizenHandler + triageHandler);
+        const citizenInput = /const\s*\[incidentDate,\s*setIncidentDate\]\s*=\s*useState\(''\)/.test(citizen)
+            && /id="incident-date"[\s\S]{0,160}?type="date"[\s\S]{0,100}?required/.test(citizen);
+        const triageInput = /incidentDate:\s*''/.test(triage.slice(0, triage.indexOf('const CaseIntakeTriage')) || triage)
+            && /name="incidentDate"[\s\S]{0,100}?type="date"[\s\S]{0,100}?required/.test(triage)
+            && /validateIncidentDate\(newCaseData\.incidentDate\)/.test(triage);
+        const e2eEntersDate = codeOnly(WRITER_E2E).includes("page.locator('#incident-date').fill('2023-11-20')");
+        const ok = ledgerWriterFiles.length === 1 && ledgerWriterFiles[0] === CITIZEN_WRITER
+            && workspaceWriterFiles.length === 1 && workspaceWriterFiles[0] === TRIAGE_WRITER
+            && citizenInput && triageInput && citizenMapped && triageMapped
+            && citizenGuarded && triageGuarded && noClockOrFilingProxy && e2eEntersDate;
+        return {
+            ok,
+            detail: `live case writers=${ledgerWriterFiles.length + workspaceWriterFiles.length} (ledger: ${ledgerWriterFiles.join(', ') || 'none'}; workspace: ${workspaceWriterFiles.join(', ') || 'none'}); `
+                + `explicit required inputs: citizen=${citizenInput}, triage=${triageInput}; `
+                + `incident mapping: citizen=${citizenMapped}, triage=${triageMapped}; `
+                + `pre-persistence guards: citizen=${citizenGuarded}, triage=${triageGuarded}; `
+                + `no clock/filing proxy=${noClockOrFilingProxy}; E2E enters a valid date=${e2eEntersDate}`,
+        };
+    };
+    const plantOutcomes = [];
+    const plantAndRestore = (file, replacement) => {
+        const absolute = path.join(repoRoot, file);
+        const original = fs.readFileSync(absolute);
+        let plantDetected = false;
+        let restoredExactly = false;
+        try {
+            const planted = replacement(original.toString('utf8'));
+            if (planted === original.toString('utf8')) return { plantDetected: false, restoredExactly: false };
+            fs.writeFileSync(absolute, planted);
+            plantDetected = !evaluateIncidentWriters().ok;
+        } finally {
+            fs.writeFileSync(absolute, original);
+            restoredExactly = Buffer.compare(fs.readFileSync(absolute), original) === 0;
+        }
+        return { plantDetected, restoredExactly };
+    };
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'incidentDate: validatedIncidentDate.value,',
+        'incidentDate: localCalendarDateString(new Date()),'
+    )));
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'if (!validatedIncidentDate.ok) {',
+        'if (validatedIncidentDate.ok) {'
+    )));
+    plantOutcomes.push(plantAndRestore(TRIAGE_WRITER, (source) => source.replace(
+        '            incidentDate: validatedIncidentDate.value,\n            isZeroFir: false,',
+        '            incidentDate: localCalendarDateString(new Date()),\n            isZeroFir: false,'
+    )));
+    plantOutcomes.push(plantAndRestore(TRIAGE_WRITER, (source) => source.replace(
+        'if (!validatedIncidentDate.ok) return;',
+        'if (validatedIncidentDate.ok) return;'
+    )));
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'await addBlock({',
+        'await removedCaseWriter({'
+    )));
+    const writerEvaluation = evaluateIncidentWriters();
+    const writerPlantsHold = plantOutcomes.length === 5
+        && plantOutcomes.every(({ plantDetected, restoredExactly }) => plantDetected && restoredExactly);
+    check(
+        'Both live case writers require and persist an explicit, valid incident date',
+        writerEvaluation.ok && writerPlantsHold,
+        `${writerEvaluation.detail}; five regression/floor plants detected=${writerPlantsHold} `
+            + `(${plantOutcomes.map(({ plantDetected, restoredExactly }) => `${plantDetected}/${restoredExactly}`).join(', ')}); `
+            + `each plant was restored byte-identically=${plantOutcomes.every(({ restoredExactly }) => restoredExactly)}.`
     );
 
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);

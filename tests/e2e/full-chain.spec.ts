@@ -170,6 +170,7 @@ test('a complaint reaches the docket, an exhibit reaches the journal, and the di
         const textarea = page.locator('#complaint-text');
         await expect(textarea, 'the text mode of the intake must be reachable').toBeVisible({ timeout: 15_000 });
         await textarea.fill(COMPLAINT);
+        await page.locator('#incident-date').fill('2023-11-20');
         await page.locator('button').filter({ hasText: /^Read my text$/ }).first().click();
 
         // The heading is the claim under test: it used to read "Review AI-Extracted Details".
