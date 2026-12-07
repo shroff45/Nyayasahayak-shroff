@@ -31,7 +31,7 @@ import { BNS_EFFECTIVE_DATE } from '../services/forensicInterlock';
 
 /** The one marker covers every per-user `nyaya:cases:<owner>` key. */
 export const WORKSPACE_SCHEMA_KEY = 'nyaya:cases:schema';
-export const GOLDEN_WORKSPACE_SCHEMA = 'golden-v1';
+export const GOLDEN_WORKSPACE_SCHEMA = 'golden-v2';
 const WORKSPACE_CASES_PREFIX = 'nyaya:cases:';
 
 /**
@@ -156,9 +156,9 @@ const urgency = (value: unknown, priority: unknown): UrgencyLevel =>
  * `title`, `pii` and `userId` are intentionally not copied: they were UI chrome/a redaction map/a
  * raw email on the legacy object, never facts the shared case record may retain. `lastHearingDate`
  * does not become `nextHearingDate` — last and next are not synonyms — but it still supplies the
- * old status derivation. If no filing or incident date exists, the migration writes `incidentDate:''`
- * and the result-union boundary above refuses the case. That preserves the fact of absence rather
- * than inventing a statutory date.
+ * old status derivation. A missing incident date stays empty. A pre-v2 row whose trimmed incident
+ * and filing dates are equal is ambiguous, so v2 clears only the incident date and preserves the
+ * filing date exactly; differing incident dates are retained as stored.
  */
 const migrateOneWorkspaceCase = (value: unknown): Case | null => {
     const record = recordOf(value);
@@ -177,7 +177,11 @@ const migrateOneWorkspaceCase = (value: unknown): Case | null => {
         return null;
     }
 
-    const incidentDate = stringField(record, 'incidentDate')?.trim() || filingDate;
+    const incidentDateValue = stringField(record, 'incidentDate') ?? '';
+    const trimmedIncidentDate = incidentDateValue.trim();
+    const incidentDate = !trimmedIncidentDate || trimmedIncidentDate === filingDate.trim()
+        ? ''
+        : incidentDateValue;
     const nextHearingDate = stringField(record, 'nextHearingDate');
     return {
         id,

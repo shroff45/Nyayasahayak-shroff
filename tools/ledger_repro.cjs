@@ -1289,7 +1289,7 @@ const main = async () => {
     //
     // A case-presentation adapter answers with a result rather than a Case, because a record with no date
     // must not pick a criminal code for itself (Art. 20(1); see legacyCaseAdapter.ts). `toGoldenCase` served
-    // the old intake shape; after the golden-v1 workspace migration, `toPresentableGoldenCase` serves the
+    // the old intake shape; after the golden-v2 workspace migration, `toPresentableGoldenCase` serves the
     // same refusal for the structurally-golden empty-date case. A refusal nobody handles is the same defect
     // with an extra step, so every *live* caller must look at the discriminant, and none may read a field off
     // an untested result. The floor is the part that matters -
