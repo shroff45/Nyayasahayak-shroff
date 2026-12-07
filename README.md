@@ -93,9 +93,11 @@ summary. Where the app's model of a provision is thin, it says so instead of qui
   by the State Government within five years*. Delhi High Court treated the requirement as directory in
   *Suresh Kumar Singh* (2025:DHC:1337). `src/core/services/forensicInterlock.ts` implements those
   conditions and reports which one it used.
-- **Commencement, 1 July 2024** — conduct before that date is still governed by the IPC, so the
-  incident date decides which Act an analysis speaks under, and an unusable date fails toward the older,
-  more lenient code. `tools/statute_tests.mjs` runs both sides of that boundary.
+- **Commencement, 1 July 2024** — conduct before that date is still governed by the IPC, so a genuine
+  incident date decides which Act an analysis speaks under. Missing incident dates are refused by
+  presentation and the charge-sheet gate; filing dates are never used as evidence of incident time.
+  Both case writers require a strict, non-future date before saving. `tools/statute_tests.mjs` runs both
+  sides of the commencement boundary.
 - **BNSS s.173(1)(ii)** — a copy of the FIR to the complainant, free of cost, within **three days**. That
   is the countdown on the intake receipt, and it is three days, not the 24 hours or 72 hours that
   circulated in earlier drafts of this project's notes.
@@ -134,10 +136,10 @@ CI is a single job (`.github/workflows/ci.yml`) running all of this on every pul
 
 ```bash
 npm run typecheck             # tsc over the app and over the e2e project; 0 errors in both
-npm test                      # 63 node tests (trust primitives, ledger, custody, the s.63
+npm test                      # 70 node tests (trust primitives, ledger, custody, the s.63
                               # certificate, the intake's round trip through the real façade, the
-                              # session signature) + 22 statutory tests over the commencement dates
-node tools/ledger_repro.cjs   # 37 claims this repository makes about itself; non-zero exit if a
+                              # session signature, and charge-sheet date eligibility) + 25 statutory tests over the commencement dates
+node tools/ledger_repro.cjs   # 38 claims this repository makes about itself; non-zero exit if a
                               # sentence in the app stops matching its code
 npm run build                 # then tools/check_bundle_size.mjs: every asset under 660,000 bytes
                               # on disk (and under 600 kB in vite's printed units, which count

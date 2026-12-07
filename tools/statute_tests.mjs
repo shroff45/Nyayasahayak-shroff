@@ -85,6 +85,7 @@ const legacyCase = {
     respondent: 'Rahul Kumar',
     invokedActs: ['IPC 379'],
     filingDate: '2024-11-20',
+    incidentDate: '2024-11-20',
     lastHearingDate: '2025-01-10',
     summary: 'Theft caught on CCTV.',
     notes: 'Accused in custody.',
@@ -108,21 +109,27 @@ test('the fields the judge panels read are populated from the intake record', ()
     assert.deepEqual(golden.sectionsInvoked, ['IPC 379']);
     assert.equal(golden.urgency, 'HIGH');
     assert.equal(golden.caseNotes, 'Accused in custody.');
+    assert.equal(golden.applicableLaw, 'BNS', 'a supplied post-commencement incident date is classified as BNS');
 });
-test('applicableLaw is derived from the incident, never copied from the caller', () => {
-    // SUBSTITUTION, still live, and the debt this test records. The intake screen does not capture an
-    // incident date, so the adapter uses the filing date as its stand-in. 4(a)-i changed what happens
-    // when there is *no* date (a refusal, tested below) - it did NOT remove this proxy, and cannot:
-    // removing it needs a field on the intake form, which is Block 3. So a conduct on 2024-06-28 filed
-    // on 2024-07-05 still answers BNS, an Art. 20(1) direction error by exactly one filing's worth of
-    // days. This comment stays until the form collects the date; deleting it would erase the only
-    // record that the debt is known.
-    assert.equal(golden.incidentDate, '2024-11-20');
-    assert.equal(golden.applicableLaw, 'BNS');
+test('applicableLaw is derived from the incident, never the filing date', () => {
+    const beforeCommencement = goldenOf({
+        ...legacyCase,
+        incidentDate: '2024-06-28',
+        filingDate: '2024-07-05',
+    });
+    assert.equal(beforeCommencement.incidentDate, '2024-06-28');
+    assert.equal(beforeCommencement.applicableLaw, 'IPC');
 });
-test('a case whose incident predates commencement is reported under the IPC', () => {
-    const older = goldenOf({ ...legacyCase, filingDate: '2024-05-01' });
+test('a case whose genuine incident predates commencement is reported under the IPC', () => {
+    const older = goldenOf({ ...legacyCase, incidentDate: '2024-05-01', filingDate: '2024-11-20' });
     assert.equal(older.applicableLaw, 'IPC');
+});
+test('a filing-date-only legacy record is refused rather than given a proxy incident date', () => {
+    const filingOnly = { ...legacyCase };
+    delete filingOnly.incidentDate;
+    const result = toGoldenCase(filingOnly);
+    assert.equal(result.ok, false);
+    assert.equal(result.missing, 'incidentDate');
 });
 
 // 4(a)-ii-a pins what the AI triage call is allowed to see. `geminiService.predictCaseOutcome` serialises
@@ -148,8 +155,8 @@ test('the model is shown the golden shape, and the three fields it drops are dro
 // migrate every owner-scoped cache before setting the global marker; drop title/pii/userId rather
 // than carrying a redaction table or email into the judge-facing model; preserve an undated record
 // as an absence the presentation boundary refuses, never as a date someone invented.
-test('workspace migration renames the stored fields, drops the orphan fields, and is idempotent', () => {
-    const source = [{ ...legacyCase, pii: { 'Rahul Kumar': '[REDACTED_PERSON]' } }];
+test('workspace migration renames fields, clears same-day incident assertions, and is idempotent', () => {
+    const source = [{ ...legacyCase, incidentDate: ' 2024-11-20 ', pii: { 'Rahul Kumar': '[REDACTED_PERSON]' } }];
     const once = migrateWorkspaceCases(source);
     assert.ok(once, 'a valid historical cache must migrate');
     assert.equal(once.length, 1);
@@ -158,40 +165,110 @@ test('workspace migration renames the stored fields, drops the orphan fields, an
     assert.equal(migrated.complainant, legacyCase.petitioner);
     assert.deepEqual(migrated.sectionsInvoked, legacyCase.invokedActs);
     assert.equal(migrated.caseNotes, legacyCase.notes);
-    assert.equal(migrated.incidentDate, legacyCase.filingDate, 'filing date is the documented proxy');
-    assert.equal(migrated.applicableLaw, 'BNS');
+    assert.equal(migrated.filingDate, legacyCase.filingDate, 'the original filing date remains unchanged');
+    assert.equal(migrated.incidentDate, '', 'same-day v1 dates are ambiguous and must fail closed');
+    assert.equal(migrated.applicableLaw, 'IPC', 'the case is not presentable while the incident date is absent');
     for (const key of ['caseNumber', 'petitioner', 'invokedActs', 'notes', 'lastHearingDate', 'title', 'pii', 'userId']) {
         assert.ok(!(key in migrated), `the golden workspace record must not retain ${key}`);
     }
     assert.deepEqual(migrateWorkspaceCases(once), once, 'a second pass must produce the same record');
 });
 
-test('the global golden-v1 marker is written only after every user cache migrates, never to the ledger', () => {
+test('workspace migration preserves differing incident and filing dates', () => {
+    const migrated = migrateWorkspaceCases([{
+        ...legacyCase,
+        incidentDate: ' 2024-06-28 ',
+        filingDate: ' 2024-07-05 ',
+    }]);
+    assert.ok(migrated);
+    assert.equal(migrated[0].incidentDate, ' 2024-06-28 ', 'different dates retain the exact incident field');
+    assert.equal(migrated[0].filingDate, ' 2024-07-05 ', 'the filing field is retained byte-for-byte');
+    assert.equal(migrated[0].applicableLaw, 'IPC');
+});
+
+test('golden-v1 and markerless caches migrate to v2 without touching ledger bytes', () => {
+    const ledgerBytes = JSON.stringify([{ data: { caseNumber: 'evidence must stay byte-for-byte' } }]);
     const values = new Map([
+        [WORKSPACE_SCHEMA_KEY, 'golden-v1'],
         ['nyaya:cases:alice', JSON.stringify([legacyCase])],
-        ['nyaya:cases:bob', JSON.stringify([{ ...legacyCase, id: 'C-2', caseNumber: 'CNR/2' }])],
-        ['nyaya:ledger:v1:records', JSON.stringify([{ data: { caseNumber: 'evidence must stay byte-for-byte' } }])],
+        ['nyaya:cases:bob', JSON.stringify([{
+            ...legacyCase,
+            id: 'C-2',
+            caseNumber: 'CNR/2',
+            filingDate: '2024-11-21',
+        }])],
+        ['nyaya:ledger:v1:records', ledgerBytes],
     ]);
+    const ledgerAccesses = [];
+    const storage = {
+        get length() { return values.size; },
+        key(index) { return [...values.keys()][index] ?? null; },
+        getItem(key) {
+            if (key === 'nyaya:ledger:v1:records') ledgerAccesses.push(`get:${key}`);
+            return values.get(key) ?? null;
+        },
+        setItem(key, value) {
+            if (key === 'nyaya:ledger:v1:records') ledgerAccesses.push(`set:${key}`);
+            values.set(key, String(value));
+        },
+    };
+    assert.equal(migrateWorkspaceStorage(storage), true);
+    assert.equal(storage.getItem(WORKSPACE_SCHEMA_KEY), 'golden-v2');
+    assert.equal(JSON.parse(storage.getItem('nyaya:cases:alice'))[0].incidentDate, '');
+    const different = JSON.parse(storage.getItem('nyaya:cases:bob'))[0];
+    assert.equal(different.incidentDate, '2024-11-20', 'a differing incident date is not cleared');
+    assert.equal(different.filingDate, '2024-11-21');
+    assert.equal(values.get('nyaya:ledger:v1:records'), ledgerBytes);
+    assert.deepEqual(ledgerAccesses, [], 'migration must not read or write immutable ledger bytes');
+
+    const markerless = new Map([
+        ['nyaya:cases:fresh', JSON.stringify([legacyCase])],
+    ]);
+    const markerlessStorage = {
+        get length() { return markerless.size; },
+        key(index) { return [...markerless.keys()][index] ?? null; },
+        getItem(key) { return markerless.get(key) ?? null; },
+        setItem(key, value) { markerless.set(key, String(value)); },
+    };
+    assert.equal(migrateWorkspaceStorage(markerlessStorage), true);
+    assert.equal(markerlessStorage.getItem(WORKSPACE_SCHEMA_KEY), 'golden-v2');
+    assert.equal(JSON.parse(markerlessStorage.getItem('nyaya:cases:fresh'))[0].incidentDate, '');
+});
+
+test('partial v2 write failure leaves no marker and retries idempotently', () => {
+    const values = new Map([
+        [WORKSPACE_SCHEMA_KEY, 'golden-v1'],
+        ['nyaya:cases:alice', JSON.stringify([legacyCase])],
+        ['nyaya:cases:bob', JSON.stringify([{ ...legacyCase, id: 'C-2' }])],
+    ]);
+    let failBobOnce = true;
     const storage = {
         get length() { return values.size; },
         key(index) { return [...values.keys()][index] ?? null; },
         getItem(key) { return values.get(key) ?? null; },
-        setItem(key, value) { values.set(key, String(value)); },
+        setItem(key, value) {
+            if (key === 'nyaya:cases:bob' && failBobOnce) {
+                failBobOnce = false;
+                throw new Error('simulated owner-cache write failure');
+            }
+            values.set(key, String(value));
+        },
     };
+    assert.equal(migrateWorkspaceStorage(storage), false);
+    assert.notEqual(values.get(WORKSPACE_SCHEMA_KEY), 'golden-v2', 'failure must not leave a misleading v2 marker');
+    assert.equal(JSON.parse(values.get('nyaya:cases:alice'))[0].incidentDate, '', 'the first cache was already cleared');
+
+    assert.equal(migrateWorkspaceStorage(storage), true, 'a later boot retries all owner caches');
+    assert.equal(values.get(WORKSPACE_SCHEMA_KEY), 'golden-v2');
+    assert.equal(JSON.parse(values.get('nyaya:cases:alice'))[0].incidentDate, '', 'already-cleared rows stay cleared');
+    assert.equal(JSON.parse(values.get('nyaya:cases:bob'))[0].incidentDate, '');
+    const completed = [...values.entries()];
     assert.equal(migrateWorkspaceStorage(storage), true);
-    assert.equal(storage.getItem(WORKSPACE_SCHEMA_KEY), GOLDEN_WORKSPACE_SCHEMA);
-    assert.equal(JSON.parse(storage.getItem('nyaya:cases:alice'))[0].cnrNumber, legacyCase.caseNumber);
-    assert.equal(JSON.parse(storage.getItem('nyaya:cases:bob'))[0].cnrNumber, 'CNR/2');
-    assert.equal(
-        storage.getItem('nyaya:ledger:v1:records'),
-        JSON.stringify([{ data: { caseNumber: 'evidence must stay byte-for-byte' } }]),
-        'the migration must not read or rewrite the journal namespace'
-    );
-    assert.equal(migrateWorkspaceStorage(storage), true, 'the version marker makes the second boot a no-op');
+    assert.deepEqual([...values.entries()], completed, 'a completed v2 pass is idempotent');
 });
 
 test('a record with neither date is preserved but still refused before presentation', () => {
-    const migrated = migrateWorkspaceCases([{ ...legacyCase, filingDate: '' }]);
+    const migrated = migrateWorkspaceCases([{ ...legacyCase, filingDate: '', incidentDate: '' }]);
     assert.ok(migrated);
     assert.equal(migrated[0].incidentDate, '');
     const result = toPresentableGoldenCase(migrated[0]);
@@ -208,8 +285,10 @@ test('a record with neither date is preserved but still refused before presentat
 // (`WorkspaceContext.tsx:42` does `JSON.parse(raw) as Case[]`, an unchecked cast), so a record
 // without the field is not hypothetical. These four tests are the difference between "the adapter
 // should not do that" and "it cannot".
-test('a record with no filing date is refused rather than dated today', () => {
-    const r = toGoldenCase({ ...legacyCase, filingDate: '' });
+test('a record with no incident date is refused rather than dated today', () => {
+    const withoutIncident = { ...legacyCase, filingDate: '' };
+    delete withoutIncident.incidentDate;
+    const r = toGoldenCase(withoutIncident);
     assert.equal(r.ok, false, 'an undated record must not produce a Case');
     assert.equal(r.missing, 'incidentDate');
     assert.match(r.reason, /incident date|date/i);

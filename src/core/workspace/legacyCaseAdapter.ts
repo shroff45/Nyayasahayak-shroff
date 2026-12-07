@@ -20,6 +20,7 @@ type LegacyCase = {
     respondent: string;
     invokedActs: string[];
     filingDate: string;
+    incidentDate?: string;
     lastHearingDate: string;
     summary: string;
     notes?: string;
@@ -30,7 +31,7 @@ import { BNS_EFFECTIVE_DATE } from '../services/forensicInterlock';
 
 /** The one marker covers every per-user `nyaya:cases:<owner>` key. */
 export const WORKSPACE_SCHEMA_KEY = 'nyaya:cases:schema';
-export const GOLDEN_WORKSPACE_SCHEMA = 'golden-v1';
+export const GOLDEN_WORKSPACE_SCHEMA = 'golden-v2';
 const WORKSPACE_CASES_PREFIX = 'nyaya:cases:';
 
 /**
@@ -70,9 +71,10 @@ const missingIncidentDate = (): GoldenRefusal => ({
     ok: false,
     missing: 'incidentDate',
     reason:
-        'No incident date or filing date is recorded for this case, so it cannot be determined whether the conduct ' +
-        'falls under the BNS/BNSS (from 01-07-2024) or the IPC. The app will not choose: under Article 20(1) an ' +
-        'assumed date could apply the newer code to older conduct. This case is not presentable until a date is recorded.',
+        'No incident date is recorded for this case, so it cannot be determined whether the conduct ' +
+        'falls under the BNS/BNSS (from 01-07-2024) or the IPC. A filing date is not evidence of an incident date. ' +
+        'The app will not choose: under Article 20(1), an assumed date could apply the newer code to older conduct. ' +
+        'This case is not presentable until an incident date is recorded.',
 });
 
 /**
@@ -87,12 +89,11 @@ export const toPresentableGoldenCase = (caseData: Case): GoldenCaseResult =>
  * Map a historical intake case onto the golden-key contract, or refuse.
  *
  * The refusal is the point. The one field a judge panel cannot be given a guess for is
- * `incidentDate`, because it decides which criminal code applies (see `applicableLawFor`: an
- * unknown date answers IPC, since Article 20(1) forbids reaching for the newer, harsher code on
- * an assumption). This function used to answer a missing filing date with *today*, and today is
- * always after 01-07-2024 - so every undated record silently came out labelled BNS, defeating the
- * fail-safe below it. Records used to arrive here from an unchecked localStorage cast; the workspace
- * migration now preserves that absence as an empty golden date so `toPresentableGoldenCase` refuses it.
+ * `incidentDate`, because it decides which criminal code applies. An unknown date is not an IPC
+ * classification; it is not classifiable at all. A filing date is never substituted. The actual
+ * incident date must be present on the source record, or `toPresentableGoldenCase` refuses it.
+ * Records used to arrive here from an unchecked localStorage cast; the workspace migration preserves
+ * absence as an empty golden date so the presentation boundary refuses it.
  *
  * What remains invented, and why it is safe: `adjournmentsCount: 0` and `isZeroFir: false` are
  * defaults, not measurements - the legacy store has no adjournment journal kind to read (D30), so
@@ -102,7 +103,7 @@ export const toPresentableGoldenCase = (caseData: Case): GoldenCaseResult =>
  * legacy model already required and this file simply never read.
  */
 export const toGoldenCase = (legacy: LegacyCase): GoldenCaseResult => {
-    const incidentDate = legacy.filingDate;
+    const incidentDate = typeof legacy.incidentDate === 'string' ? legacy.incidentDate.trim() : '';
     const golden: Case = {
         id: legacy.id,
         cnrNumber: legacy.caseNumber,
@@ -155,9 +156,9 @@ const urgency = (value: unknown, priority: unknown): UrgencyLevel =>
  * `title`, `pii` and `userId` are intentionally not copied: they were UI chrome/a redaction map/a
  * raw email on the legacy object, never facts the shared case record may retain. `lastHearingDate`
  * does not become `nextHearingDate` — last and next are not synonyms — but it still supplies the
- * old status derivation. If no filing or incident date exists, the migration writes `incidentDate:''`
- * and the result-union boundary above refuses the case. That preserves the fact of absence rather
- * than inventing a statutory date.
+ * old status derivation. A missing incident date stays empty. A pre-v2 row whose trimmed incident
+ * and filing dates are equal is ambiguous, so v2 clears only the incident date and preserves the
+ * filing date exactly; differing incident dates are retained as stored.
  */
 const migrateOneWorkspaceCase = (value: unknown): Case | null => {
     const record = recordOf(value);
@@ -176,7 +177,11 @@ const migrateOneWorkspaceCase = (value: unknown): Case | null => {
         return null;
     }
 
-    const incidentDate = stringField(record, 'incidentDate')?.trim() || filingDate;
+    const incidentDateValue = stringField(record, 'incidentDate') ?? '';
+    const trimmedIncidentDate = incidentDateValue.trim();
+    const incidentDate = !trimmedIncidentDate || trimmedIncidentDate === filingDate.trim()
+        ? ''
+        : incidentDateValue;
     const nextHearingDate = stringField(record, 'nextHearingDate');
     return {
         id,

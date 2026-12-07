@@ -177,12 +177,12 @@ src/personas/judge/components/DraftJudgmentPanel.tsx
    the resolved graph shows that deleting that one line is the whole job. Scope decision, not
    oversight: reconciling a near-copy of `features/main` and then deleting it is work the reader
    cannot see and the diff cannot justify.
-5. **Journal rows are heterogeneous and `readCase` is the only reader.** `src/shared/utils/ledgerRecords.ts`
-   derives `incidentDate` as `data.incidentDate ?? data.filingDate` and deliberately stops there — no
-   `today()` fallback — because that date decides whether the BNSS s.176(3) videography mandate and
-   `forensicInterlock.ts`'s BNS commencement guard fire. If 4(a) makes `incidentDate` required on the
-   golden type, that fallback becomes a lie about the record and has to be deleted in the same commit,
-   with the harness claim that pins it rewritten to say what is now true.
+5. **Journal rows are heterogeneous and `readCase` is the only reader.** At the original 4(a) planning
+   point, `src/shared/utils/ledgerRecords.ts` derived `incidentDate` as `data.incidentDate ?? data.filingDate`
+   and deliberately had no `today()` fallback. D14 later removed that `filingDate` substitution too:
+   the journal projection now preserves absence because filing time is not incident-date evidence. The
+   historical ledger bytes remain immutable, while the charge-sheet gate refuses rows without an
+   incident date.
 6. **D20 lands before you, and changes what `listCases` returns.** Until PR #5, no reachable screen
    writes `kind:'CASE'`, so every consumer of `listCases` has only ever seen an empty journal. After
    it, a citizen's filing appears there with the fields `addBlock` writes — which means 4(a) must not
@@ -234,8 +234,9 @@ Each step is a commit, each commit keeps all four gates green (tsc 0 · `npm tes
 - **4(a)-iv — make `legacyCaseAdapter` the single boundary** and delete the per-page coercions that
   grew around it (`complainant ?? petitioner`, `cnrNumber ?? caseNumber`, `sectionsInvoked ??
   invokedActs`) so the fallbacks live in one file with one test. Note the trap in that list:
-  `readCase`'s `filingDate` fallback is not the same as the adapter's, and the two must not be merged
-  by a refactor that looks like tidying.
+  Before D14, `readCase` also substituted `filingDate` on missing incident dates; that historical fallback
+  differed from the adapter's and must not be reintroduced by a refactor that looks like tidying. D14
+  removes the ledger fallback while keeping the reader projection-only.
 - **4(a)-v — satisfied by PR #7.** The fourth shape was deleted rather than migrated, and the KB
   records it. Nothing in this block should grow to cover a file that no longer exists; if a review
   note asks why `src/features/nationals/core/types.ts` is missing from the diff, the answer is that
@@ -442,8 +443,8 @@ Where the two worlds meet is one screen, and -iv should be written around it: `C
 `toGoldenCase`, i.e. journal-first with intake filling the gaps. The per-page coercions -iv consolidates
 (`complainant ?? petitioner`, `cnrNumber ?? caseNumber`, `sectionsInvoked ?? invokedActs`) are the same
 renames the adapter already performs, which is the argument for moving them into it. Two cautions the
-measurement adds: `readCase`'s `filingDate` fallback differs from the adapter's and must not be merged (§4-iv
-already says so), and `complainant ← petitioner` is **semantic, not lexical** — a petitioner in a revision is not
+measurement adds: `readCase`'s pre-D14 `filingDate` fallback was a separate historical substitution and D14
+removes it rather than merging it into workspace conversion, and `complainant ← petitioner` is **semantic, not lexical** — a petitioner in a revision is not
 the complainant, and a judge reading "Complainant" gets whoever filed the petition. -iv can put the mapping in
 one file with one test; it cannot make the mapping true. If the UI label should read *Petitioner or
 complainant*, that is a copy change for this commit, since it is the same class as claim 30's hedges.
@@ -458,9 +459,7 @@ and §A of the statute suite pins the number itself (`2024-07-01`) so the copy c
 long.
 
 Open truthfulness items 4(a) must not quietly absorb, each with its own home:
-1. `incidentDate := filingDate` (the proxy) → **Block 3** (collect it at intake). -i makes the *missing* case
-   refuse; it cannot make a late filing look like a late incident. The plan should say "-i makes the unknown
-   unknown" and no more, or the next reader will think Art. 20(1) is solved.
+1. **Resolved by D14 (2026-10-18).** The earlier plan's `incidentDate := filingDate` proxy was removed from both readers and writers; the live forms now collect an explicit date. The v2 cache policy and its conservative same-day false-positive cost are recorded immediately below. The original statement is retained here as the historical decision this correction supersedes.
 2. `adjournmentsCount: 0` → **D30's feature PR** (an `ADJOURNMENT` ledger kind + writer + its own claim). -i
    pins it as a default in a test so that a future UI cannot present it as a count.
 3. `pii` / `userId` dropped at the boundary → belongs with the -ii-b field decision, not with a type move.
@@ -469,13 +468,36 @@ Open truthfulness items 4(a) must not quietly absorb, each with its own home:
    data* must take the tier from the record, not from a constant. `JudgeBoard`'s fixture `maxDays: 60` is
    sample data and claim 30's hedge already says so; touching that copy is not 4(a)'s job.
 
+**D14 resolution note (2026-10-18; historical proxy decision superseded).** The original `golden-v1`
+policy copied `filingDate` into a normal `incidentDate` because neither intake captured the incident
+itself. The audit established that v1 removed the legacy-shape/provenance fields while retaining both
+date scalars: a migrated proxy and a genuine same-day incident serialize identically. Therefore no
+later migration can identify only the proxies. The approved `golden-v2` pass runs on every cache that
+lacks the v2 marker (v1-marked and markerless alike). After trimming for comparison only, if incident
+and filing dates are equal, it clears `incidentDate` and preserves `filingDate` exactly; differing
+incident values remain untouched. This deliberately also clears genuine same-day incidents. It is a
+fail-closed reclassification, not semantic recovery: the date survives as filing time, while the
+unsupported incident assertion is discarded. The v2 marker is written only after all owner caches
+write successfully; partial failure leaves no v2 marker and a retry is idempotent. Immutable
+`nyaya:ledger:v1:records` bytes are never read or rewritten; the reader simply projects a missing
+incident date, and both charge-sheet selection paths now share the same eligibility decision.
+
+Both live writers now begin with a blank incident-date field and reject missing, malformed, or future
+dates before persistence using the device's local calendar day. Statutory presentation and gating do
+not use filing time as a substitute. Disabled gate rows remain visible and counted aloud, and say that
+this build cannot open the gate; an in-app correction control is intentionally deferred to a separate
+follow-up PR. The D20 omitted-date fallback regression was inverted rather than deleted, the D40
+Date Missing union now keeps same-id ledger absences missing, and Claim 38 has per-writer/floor plants
+with byte-identical restores. Current measured totals: 70 node tests, 25 statutory tests, and 38
+harness claims.
+
 ### 6.6 Execution order, with the proof each commit owes
 
 | # | commit | contents | predicted census after | proof that must be in the message |
 |---|---|---|---|---|
 | 1 | **4(a)-iii — DONE (`2a6d6e2`)** | delete the 9-file closure + golden `AdjournmentRisk` | 141 / 121 / 20 | `--check` before and after; BFS replay with the set removed (0 live lost, 0 orphaned); `--model src/core/types.ts` = 0 importers; `npm test` 14/14 statute tests **unchanged**, proving the export survived |
 | 2 | **4(a)-i — DONE (`§6.7`)** | 4 new statute tests, then refusal-for-unknown + `status` derivation | 141 / 121 / 20 (lines move) | FAIL-before / PASS-after per test, pasted; both call sites compile with the union return |
-| 3 | **4(a)-ii-a — VOID, see §6.8** | ~~`WorkspaceContext`, `CaseRelationshipMapper`, `geminiService` onto golden via the adapter~~ | — | measured on the merged base: none of the three is an independent move || 4 | **4(a)-iv** | coercions into the adapter, one test; `LedgerEntry.data` typed; label question answered | unchanged | `readCase`'s different fallback documented in the diff; the `LedgerCase` union still the only join point |
+| 3 | **4(a)-ii-a — VOID, see §6.8** | ~~`WorkspaceContext`, `CaseRelationshipMapper`, `geminiService` onto golden via the adapter~~ | — | measured on the merged base: none of the three is an independent move || 4 | **4(a)-iv** | coercions into the adapter, one test; `LedgerEntry.data` typed; label question answered | unchanged | the original diff documented `readCase`'s separate filing-date fallback; D14 later removed it, while `LedgerCase` remains the join point |
 | — | **needs your ruling** | -ii-b (the five orphan fields) and the §5 done-criterion rewrite | — | not a commit until decided |
 
 Two rules from §3 apply to all four: a type edit and the death of its dead namers are one commit (rule 2), and
@@ -631,16 +653,18 @@ record to the golden keys (`caseNumber` → `cnrNumber`, `petitioner` → `compl
 `nyaya:cases:schema = golden-v1` marker. That ordering matters: migrating only the current owner
 then setting one global marker would strand the second cached user's legacy records forever.
 
-No journal key is migrated. `readCase` continues to project historical `CASE` records at read time,
-with an explicit comment explaining that the leaf digest/link/anchor bind the old payload bytes. The
-statute suite feeds two workspace owners plus `nyaya:ledger:v1:records` into the migration and pins
-both facts: the two workspace keys become golden and the journal string is byte-identical.
+No journal key is migrated. `readCase` projects historical `CASE` records at read time; the leaf
+digest/link/anchor bind the original payload bytes. D14 removes its filing-date fallback, so an absent
+ledger `incidentDate` remains absent in the projection. The current statute suite verifies that the
+ledger payload is neither read nor written by workspace migration.
 
-A filing date remains the documented incident-date proxy until Block 3. If a historical workspace
-case has neither date, migration preserves the absence as `incidentDate: ''`; `toPresentableGoldenCase`
-returns the same Art. 20(1) refusal before Draft Judgment or Gemini sees it, and the charge-sheet
-row stays disabled. The migration does **not** silently call that an IPC case. This is a structural
-golden record with a runtime presence check, not an invented date.
+The original -iv(b) implementation documented `filingDate` as an incident-date proxy until Block 3.
+That is the historical policy, not current behavior: D14 adds the golden-v2 pass described above,
+which clears trimmed-equal dates in every pre-v2 cache and never manufactures an incident date for a
+markerless legacy row. A historical workspace record without an incident date is preserved with
+`incidentDate: ''`; `toPresentableGoldenCase` refuses it before Draft Judgment or Gemini sees it, and
+the charge-sheet case row remains disabled. Filing date alone does not classify the case as IPC or
+BNS.
 
 The intake form now constructs only the golden fields. Its `title`/`pii` draft fields are local and
 never persisted to a case, activity log, or ledger; `caseNotes` is the persisted notes field. A CNR
@@ -677,10 +701,12 @@ intentional explanatory comment in `src/types.ts`, no import. This is the distin
 census made visible: the b commit made consumers golden; this commit removes the unrelated type
 imports that had still made their *files* look legacy-bound.
 
-The -iv sequence therefore stops here, as ruled: (a) undated charge-sheet records are disabled rows
-and ledger JSON is unknown, (b) mutable workspaces are golden-v1 while signed journals stay
-projected-on-read, (c) the legacy shared module is deleted. D38 and D40 were registered separately
-rather than silently folded into this model refactor; their executed records are §6.14 and §6.15.
+The original -iv sequence stopped here, as ruled at that time: (a) undated charge-sheet records were
+disabled rows and ledger JSON remained projected-on-read, (b) mutable workspaces were golden-v1,
+(c) the legacy shared module was deleted. D14 later superseded the v1 date policy with the explicit
+v2 resolution in §6.5.1; it does not change the immutable-ledger ruling or the type-model work above.
+D38 and D40 were registered separately rather than silently folded into this model refactor; their
+executed records are §6.14 and §6.15, with D40's date-union correction recorded in D14.
 
 
 ### 6.14 D40, executed — dashboard counts are now data claims with a source

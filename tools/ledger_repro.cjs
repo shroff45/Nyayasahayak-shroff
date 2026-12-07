@@ -9,7 +9,7 @@
  * esbuild already in node_modules, installs a localStorage shim, and exercises the shipped
  * module - the same code path the Evidence Locker and the judge's verifier call.
  *
- * Checks in eight groups:
+ * Checks in nine groups:
  *   A zero-knowledge / tamper detection     B persistence, attribution, offline verification
  *   C "post-quantum"                        D the merkleRoot field
  *   E how many ledger copies exist and whether they agree
@@ -700,15 +700,14 @@ const main = async () => {
     const expect = {
         locker: ['Evidence Locker', 'Exhibits in the ledger (0)', 'Reading the journal'],
         certificate: ['Section 63 Certificate', 'Reading the ledger'],
-        // Without a case in the store there is nothing to interlock against, so the top-level route
-        // is expected to show the picker and NOT the gate. The gate itself is only asserted on the
-        // deep link, where a case id is named - and there it must render its pending panel rather
-        // than the blank it used to return before it had an answer.
+        // Without a case in the store there is nothing to interlock against, so both the top-level
+        // route and a guessed deep link must withhold the gate. A path parameter alone is not a case
+        // record and must not create a placeholder that mounts the statutory component.
         gate: ['Charge Sheet', 'Forensic Interlock'],
         custody: ['Chain of Custody', 'Reading the journal'],
         certificateDeep: ['Section 63 Certificate', 'Reading the ledger'],
         generator: ['BSA Section 63 Certificate Generator', 'Step 1: Device Information', 'IMEI'],
-        gateDeep: ['Charge Sheet', 'Forensic Interlock', 'BNSS Sec 176(3)', 'Submission stays closed'],
+        gateDeep: ['Charge Sheet', 'Forensic Interlock'],
         custodyDeep: ['Chain of Custody'],
         integrity: ['integrity_check_title', 'This compares two hash values', 'integrity_run'],
         // Q9: the About page is where this project describes itself, so it is rendered here rather
@@ -740,14 +739,17 @@ const main = async () => {
         for (const text of sentinels) if (!html.includes(text)) missing.push(`${name}: "${text}"`);
         for (const ghost of retired) if (html.includes(ghost)) stale.push(`${name}: "${ghost}"`);
     }
+    const guessedGateMounted = typeof rendered?.gateDeep === 'string'
+        && rendered.gateDeep.includes('BNSS Sec 176(3)');
     check(
         'Every wired screen mounts, and mounts on the store rather than a fixture',
-        !renderFailure && missing.length === 0 && stale.length === 0,
+        !renderFailure && missing.length === 0 && stale.length === 0 && !guessedGateMounted,
         renderFailure
             ? `the screens could not even be rendered:\n             ${renderFailure}`
             : `${Object.keys(expect).length} renders (six top-level routes, three deep links with a path param, and the wizard mounted directly) through AuthProvider/WorkspaceProvider/ToastProvider, the same stack main.tsx installs. `
               + `The ledger pages show their own empty-journal copy - "Exhibits in the ledger (0)", "Reading the journal" - because there is nothing in the store yet, which is the opposite of the demo data these pages used to carry. `
-              + (missing.length ? `missing: ${missing.join('; ')}` : 'no retired fixture strings (' + retired.join(', ') + ') reappeared' + (stale.length ? ` except ${stale.join('; ')}` : '')) + '.'
+              + (missing.length ? `missing: ${missing.join('; ')}` : 'no retired fixture strings (' + retired.join(', ') + ') reappeared' + (stale.length ? ` except ${stale.join('; ')}` : ''))
+              + (guessedGateMounted ? '; a guessed case id mounted the statutory gate without a stored case' : '') + '.'
     );
 
     // Comments are stripped for every claim below, and deliberately so: this project's source is
@@ -809,7 +811,7 @@ const main = async () => {
     const intake = read('src/personas/citizen/pages/CitizenComplaint.tsx');
     const intakeRequired = [
         'addBlock(',
-        'incidentDate: extractedData.incidentDate',
+        'incidentDate: validatedIncidentDate.value',
         'filingDate: new Date().toISOString()',
         'isZeroFir,',
         'Journal Record #',
@@ -843,9 +845,8 @@ const main = async () => {
             + (intakeLie.length ? `the review heading still claims: ${intakeLie.join(', ')}. ` : '')
             + 'CitizenComplaint files through `addBlock` - the only writer of `kind:\'CASE\'`, which is what '
               + '`listCases` can read - with `id`, both names as typed, `sectionsInvoked`, `incidentDate` '
-              + 'carried explicitly (omitting it lets `readCase` fall back to `filingDate`, which moves '
-              + 'pre-01-07-2024 conduct across the BNS commencement line and flips the s.176(3) interlock: '
-              + 'tests/citizen_intake_ledger.test.ts proves both halves), `filingDate`, `isZeroFir`, and a '
+              + 'carried explicitly (omitting it leaves the ledger projection undated; filingDate is not '
+              + 'evidence of incident time, as the D20 regression test proves), `filingDate`, `isZeroFir`, and a '
               + 'CNR only if the citizen typed one. The receipt then prints what the ledger answered - index, '
               + 'digest, whether it persisted, whether it is anchored - and says plainly that nothing reached '
               + 'a police station or a court. `applicableLaw` is deliberately not stored: the date decides '
@@ -1288,7 +1289,7 @@ const main = async () => {
     //
     // A case-presentation adapter answers with a result rather than a Case, because a record with no date
     // must not pick a criminal code for itself (Art. 20(1); see legacyCaseAdapter.ts). `toGoldenCase` served
-    // the old intake shape; after the golden-v1 workspace migration, `toPresentableGoldenCase` serves the
+    // the old intake shape; after the golden-v2 workspace migration, `toPresentableGoldenCase` serves the
     // same refusal for the structurally-golden empty-date case. A refusal nobody handles is the same defect
     // with an extra step, so every *live* caller must look at the discriminant, and none may read a field off
     // an untested result. The floor is the part that matters -
@@ -1421,9 +1422,14 @@ const main = async () => {
         .map((card, index) => ({ index: index + 1, values: [...card.matchAll(/\bvalue\s*=\s*\{\s*[+-]?\d+(?:\.\d+)?\s*\}/g)] }))
         .filter(({ values }) => values.length > 0)
         .map(({ index, values }) => `StatCard #${index}: ${values.map((value) => value[0]).join(', ')}`);
+    const caseloadStatsCode = codeOnly('src/core/workspace/caseloadStats.ts');
+    const refusalDateUnion = /incidentDate:\s*recorded\s*\?\s*recorded\.incidentDate\s*:\s*entry\.incidentDate/.test(caseloadStatsCode)
+        && /missingDate:\s*cases\.filter\(\(entry\)\s*=>\s*!entry\.incidentDate\?\.trim\(\)\)/.test(caseloadStatsCode)
+        && /calculateCaseloadStats\(ledgerCases,\s*allCases\)/.test(triageCode);
     const caseloadBacked = /\bconst caseload\s*=\s*useMemo/.test(triageCode)
         && /\bconst caseloadCards\s*=\s*\[/.test(triageCode)
-        && /\bvalue\s*=\s*\{card\.value\}/.test(triageCode);
+        && /\bvalue\s*=\s*\{card\.value\}/.test(triageCode)
+        && refusalDateUnion;
     check(
         'Live StatCard values are computed from the caseload, never numeric literals',
         statCards.length >= 1 && cardsWithoutValue.length === 0 && literalStatValues.length === 0 && caseloadBacked,
@@ -1433,8 +1439,8 @@ const main = async () => {
                 + (cardsWithoutValue.length ? `missing value expression: ${cardsWithoutValue.map(({ index }) => `#${index}`).join(', ')}; ` : '')
                 + (literalStatValues.length ? `numeric literals found: ${literalStatValues.join(' | ')}; ` : '')
                 + (caseloadBacked
-                    ? 'each call passes card.value from the ledger/workspace caseload view; null renders unavailable, while a loaded empty view renders computed 0.'
-                    : 'the card call is not backed by the named caseload view.')
+                    ? `each call passes card.value from the ledger/workspace caseload view; same-id workspace rows do not fill a missing ledger incident date (rule=${refusalDateUnion}); null renders unavailable, while a loaded empty view renders computed 0.`
+                    : `the card call is not backed by the named caseload view or its missing-date union rule (rule=${refusalDateUnion}).`)
     );
 
     // --------------------------------------------------------------------------- D38 / claim 36
@@ -1547,6 +1553,111 @@ const main = async () => {
             + `detail is outside toggle button=${toggleClosesBeforeDetails}; verifier nav entry(ies)=${verifierNavEntries.length}; `
             + `protected verifier route=${verifierRoute}; E2E follows nav=${browserJourneyUsesVerifierNav}. `
             + 'Every floor is exact: deleting the card, its button, the nav entry or its route cannot turn this into a vacuous pass.'
+    );
+
+    // --------------------------------------------------------------------------- D14 / claim 38
+    //
+    // There are two live case writers: the citizen's immutable ledger append and CaseIntakeTriage's
+    // workspace insertion. Both must receive an explicit incident-date input, reject blank/invalid/
+    // future values before persistence, and never substitute filing time or the clock. This claim
+    // inspects each call site and proves its own sensitivity by planting both source substitutions,
+    // both missing-guard regressions, and removal of one writer. Every plant is restored byte-for-byte.
+    const CITIZEN_WRITER = 'src/personas/citizen/pages/CitizenComplaint.tsx';
+    const TRIAGE_WRITER = 'src/features/main/components/CaseIntakeTriage.tsx';
+    const WRITER_E2E = 'tests/e2e/full-chain.spec.ts';
+    const evaluateIncidentWriters = () => {
+        const citizen = codeOnly(CITIZEN_WRITER);
+        const triage = codeOnly(TRIAGE_WRITER);
+        const triageHandler = triage.slice(
+            triage.indexOf('const handleCreateCase ='),
+            triage.indexOf('const handleCaseSelect =')
+        );
+        const citizenHandler = citizen.slice(
+            citizen.indexOf('const handleSubmit = async () =>'),
+            citizen.indexOf('const resetForm = () =>')
+        );
+        const ledgerWriterFiles = srcFiles.filter((file) => reachable.has(file) && /\baddBlock\s*\(/.test(codeOnly(file)));
+        const workspaceWriterFiles = srcFiles.filter((file) => reachable.has(file)
+            && /\bsetAllCases\s*\(\s*prev\s*=>\s*\[\s*newCase\b/.test(codeOnly(file)));
+        const citizenGuard = citizenHandler.indexOf('const validatedIncidentDate = validateIncidentDate(incidentDate);');
+        const citizenStop = citizenHandler.indexOf('if (!validatedIncidentDate.ok)', citizenGuard);
+        const citizenReturn = citizenHandler.indexOf('return;', citizenStop);
+        const citizenPersist = citizenHandler.indexOf('await addBlock({');
+        const citizenGuarded = citizenGuard >= 0 && citizenStop > citizenGuard
+            && citizenReturn > citizenStop && citizenPersist > citizenReturn;
+        const triageGuard = triageHandler.indexOf('const validatedIncidentDate = validateIncidentDate(draft.incidentDate);');
+        const triageStop = triageHandler.indexOf('if (!validatedIncidentDate.ok) return;', triageGuard);
+        const triagePersist = triageHandler.indexOf('setAllCases(prev => [newCase, ...prev]);');
+        const triageGuarded = triageGuard >= 0 && triageStop > triageGuard && triagePersist > triageStop;
+        const citizenMapped = /incidentDate:\s*validatedIncidentDate\.value/.test(citizenHandler);
+        const triageMapped = /incidentDate:\s*validatedIncidentDate\.value/.test(triageHandler)
+            && /applicableLaw:\s*applicableLawFor\(validatedIncidentDate\.value\)/.test(triageHandler);
+        const noClockOrFilingProxy = !/incidentDate:\s*(?:today|new Date\s*\(|localCalendarDateString\s*\()/.test(citizenHandler + triageHandler);
+        const citizenInput = /const\s*\[incidentDate,\s*setIncidentDate\]\s*=\s*useState\(''\)/.test(citizen)
+            && /id="incident-date"[\s\S]{0,160}?type="date"[\s\S]{0,100}?required/.test(citizen);
+        const triageInput = /incidentDate:\s*''/.test(triage.slice(0, triage.indexOf('const CaseIntakeTriage')) || triage)
+            && /name="incidentDate"[\s\S]{0,100}?type="date"[\s\S]{0,100}?required/.test(triage)
+            && /validateIncidentDate\(newCaseData\.incidentDate\)/.test(triage);
+        const e2eEntersDate = codeOnly(WRITER_E2E).includes("page.locator('#incident-date').fill('2023-11-20')");
+        const ok = ledgerWriterFiles.length === 1 && ledgerWriterFiles[0] === CITIZEN_WRITER
+            && workspaceWriterFiles.length === 1 && workspaceWriterFiles[0] === TRIAGE_WRITER
+            && citizenInput && triageInput && citizenMapped && triageMapped
+            && citizenGuarded && triageGuarded && noClockOrFilingProxy && e2eEntersDate;
+        return {
+            ok,
+            detail: `live case writers=${ledgerWriterFiles.length + workspaceWriterFiles.length} (ledger: ${ledgerWriterFiles.join(', ') || 'none'}; workspace: ${workspaceWriterFiles.join(', ') || 'none'}); `
+                + `explicit required inputs: citizen=${citizenInput}, triage=${triageInput}; `
+                + `incident mapping: citizen=${citizenMapped}, triage=${triageMapped}; `
+                + `pre-persistence guards: citizen=${citizenGuarded}, triage=${triageGuarded}; `
+                + `no clock/filing proxy=${noClockOrFilingProxy}; E2E enters a valid date=${e2eEntersDate}`,
+        };
+    };
+    const plantOutcomes = [];
+    const plantAndRestore = (file, replacement) => {
+        const absolute = path.join(repoRoot, file);
+        const original = fs.readFileSync(absolute);
+        let plantDetected = false;
+        let restoredExactly = false;
+        try {
+            const planted = replacement(original.toString('utf8'));
+            if (planted === original.toString('utf8')) return { plantDetected: false, restoredExactly: false };
+            fs.writeFileSync(absolute, planted);
+            plantDetected = !evaluateIncidentWriters().ok;
+        } finally {
+            fs.writeFileSync(absolute, original);
+            restoredExactly = Buffer.compare(fs.readFileSync(absolute), original) === 0;
+        }
+        return { plantDetected, restoredExactly };
+    };
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'incidentDate: validatedIncidentDate.value,',
+        'incidentDate: localCalendarDateString(new Date()),'
+    )));
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'if (!validatedIncidentDate.ok) {',
+        'if (validatedIncidentDate.ok) {'
+    )));
+    plantOutcomes.push(plantAndRestore(TRIAGE_WRITER, (source) => source.replace(
+        '            incidentDate: validatedIncidentDate.value,\n            isZeroFir: false,',
+        '            incidentDate: localCalendarDateString(new Date()),\n            isZeroFir: false,'
+    )));
+    plantOutcomes.push(plantAndRestore(TRIAGE_WRITER, (source) => source.replace(
+        'if (!validatedIncidentDate.ok) return;',
+        'if (validatedIncidentDate.ok) return;'
+    )));
+    plantOutcomes.push(plantAndRestore(CITIZEN_WRITER, (source) => source.replace(
+        'await addBlock({',
+        'await removedCaseWriter({'
+    )));
+    const writerEvaluation = evaluateIncidentWriters();
+    const writerPlantsHold = plantOutcomes.length === 5
+        && plantOutcomes.every(({ plantDetected, restoredExactly }) => plantDetected && restoredExactly);
+    check(
+        'Both live case writers require and persist an explicit, valid incident date',
+        writerEvaluation.ok && writerPlantsHold,
+        `${writerEvaluation.detail}; five regression/floor plants detected=${writerPlantsHold} `
+            + `(${plantOutcomes.map(({ plantDetected, restoredExactly }) => `${plantDetected}/${restoredExactly}`).join(', ')}); `
+            + `each plant was restored byte-identically=${plantOutcomes.every(({ restoredExactly }) => restoredExactly)}.`
     );
 
     console.log(`\n=== SUMMARY: ${pass} claim(s) hold, ${fail} do not (of ${pass + fail}) ===\n`);
