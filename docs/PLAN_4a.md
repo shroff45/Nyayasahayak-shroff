@@ -704,8 +704,11 @@ TRUST_MODEL, as claim 31 requires.
 
 `CaseMapperWrapper` and `JusticeTimelineWrapper` now each call `useWorkspace()` and pass its
 `selectedCase` to their respective case views. The selection source already existed: the intake screen
-sets it when a user creates or chooses a workspace case. This block does not create a second selector,
-persist a new value, or manufacture a case for a direct visit to either route.
+sets it when a user creates or chooses a workspace case. This block does not create a second selector
+or manufacture a case for a direct visit to either route. The selection is deliberately **not**
+persisted: per-owner hydration restores cases and history, then resets `selectedCase` to null. A reload
+or owner change therefore returns mapper and timeline to their honest empty state until intake selects
+another case.
 
 The no-selection behaviour was deliberately retained. Both components still branch on null and render
 their localized select-a-case message, so opening mapper or timeline before selection is an explicit
