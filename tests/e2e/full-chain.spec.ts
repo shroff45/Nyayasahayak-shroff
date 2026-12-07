@@ -214,14 +214,19 @@ test('a complaint reaches the docket, an exhibit reaches the journal, and the di
 
         await expect(page.getByText(/Recorded as ledger record #\d+ and anchored/))
             .toBeVisible({ timeout: 20_000 });
-        // The exhibit is in the locker's own list, and it carries a re-verification affordance, which
-        // only renders for a row the journal actually holds.
-        await expect(page.getByText('scene-photo.png').first()).toBeVisible();
-        // The re-verification affordance lives in the card's expanded detail, and the card opens on
-        // click. It is a <div onClick>, not a button, which is its own accessibility defect (D22 in
-        // the register) - so this clicks the text instead of a role, and says why out loud.
-        await page.getByText('scene-photo.png').first().click();
-        await expect(page.getByRole('button', { name: /Re-verify against the anchor/ })).toBeVisible();
+        // The exhibit is in the locker's own list, and its native button opens the journal-backed
+        // details. The interaction itself is part of the proof: click, Enter and Space all operate
+        // the same disclosure, rather than a mouse-only div masquerading as one.
+        const exhibitCard = page.getByRole('button', { name: /scene-photo\.png/ });
+        await expect(exhibitCard).toBeVisible();
+        await exhibitCard.click();
+        const reverify = page.getByRole('button', { name: /Re-verify against the anchor/ });
+        await expect(reverify).toBeVisible();
+        await exhibitCard.focus();
+        await exhibitCard.press('Space');
+        await expect(reverify).toBeHidden();
+        await exhibitCard.press('Enter');
+        await expect(reverify).toBeVisible();
     });
 
     await test.step('Act 3 — the judge re-reads the same bytes and the ledger agrees', async () => {
@@ -232,7 +237,10 @@ test('a complaint reaches the docket, an exhibit reaches the journal, and the di
             'Delhi High Court': 'Principal District & Sessions Court, Coimbatore',
             '••••••••': 'e2e-not-a-real-login',
         });
-        await page.goto('/judge/verify');
+        const verifierLink = page.getByRole('link', { name: 'Integrity Verifier' });
+        await expect(verifierLink).toBeVisible();
+        await verifierLink.click();
+        await page.waitForURL(/\/judge\/verify$/);
 
         await page.setInputFiles('input[type="file"]', EXHIBIT);
 
