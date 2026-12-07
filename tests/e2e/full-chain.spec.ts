@@ -87,7 +87,7 @@ const whereAmI = async (page: Page) => {
     } catch {
         body = '<no page>';
     }
-    return `page says: url=${page.url()} body=\"${body.replace(/\s+/g, ' ').slice(0, 300)}\"`;
+    return `page says: url=${page.url()} body="${body.replace(/\s+/g, ' ').slice(0, 300)}"`;
 };
 
 /**
